@@ -111,7 +111,9 @@
                 const error = document.getElementById("report-error");
                 error.style.display = "none";
                 try {
-                    const res = await fetch('/api/admin/reports' + reportQuery());
+                    const res = await fetch('/api/admin/reports' + reportQuery(), {
+                        headers: { 'x-admin-role': 'admin' }
+                    });
                     const data = await res.json();
                     if (!data.success) throw new Error(data.message || "Could not generate report.");
 
@@ -170,8 +172,28 @@
                 }
             }
 
-            function exportReport() {
-                window.location.href = '/api/admin/reports/export.csv' + reportQuery();
+            async function exportReport() {
+                const error = document.getElementById("report-error");
+                error.style.display = "none";
+                try {
+                    const res = await fetch('/api/admin/reports/export.csv' + reportQuery(), {
+                        headers: { 'x-admin-role': 'admin' }
+                    });
+                    if (!res.ok) {
+                        throw new Error("Export failed. Admin access required.");
+                    }
+                    const blob = await res.blob();
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'queuesmart-report.csv';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                } 
+                catch (err) {
+                    error.textContent = err.message;
+                    error.style.display = "block";
+                }
             }
 
             loadReportServices();
