@@ -7,11 +7,77 @@ const { QueueEntry, Service, Queue, UserCredentials } = require('../tables');
 
 // wait-time estimation logic
 // rule based: position * expected duration
+// will also serve as baseline durations if no history exists
 const service_Durations = {
     "Academic Advising": 30,
     "Financial Aid Office": 24,
     "Tutoring Services": 5
 };
+
+// smart wait time feature: will use historial data to improve expected duration
+async function getSmartWaitTimeFeature(serviceName) {
+    // will deafault to 15 then check service table (if present)
+    let baseDuration = service_Durations[serviceName] || 15;
+    try {
+        if (Service && typeof Service.findOne === 'function') {
+            const serviceRecord = await Service.findOne({
+                where: { name: serviceName }
+            });
+            const dbDuration = Number(serviceRecord && (serviceRecord.duration || serviceRecord.expectedDuration));
+            if (Number.isFinite(dbDuration) && dbDuration > 0) {
+                baseDuration = dbDuration;
+            }
+        }
+    } catch (e) {
+        // non-fatal: keep fallback baseDuration
+    }
+
+    // add all recent historical data (served entries) for allocated service
+    let pastEntries = [];
+    try {
+        pastEntries = await QueueEntry.findAll({
+            where: { service: serviceName, status: "served" },
+            order: [['updatedAt', 'DESC']],
+            limit: 20
+        });
+    } catch (e) {
+        // non-fatal: fall back to baseline duration
+    }
+
+    // if no historical data exists, return baseline duration
+    if (!pastEntries || pastEntries.length === 0) {
+        return {
+            duration: baseDuration,
+            source: "baseline",
+            sampleSize: 0
+        };
+    }
+
+    // use actual duration if exist on entries, otherwise use an adjustment from historical data
+    const recordedDurations = pastEntries
+        .map((entry) => Number(entry.actualDuration || entry.durationMinutes || entry.serviceDuration))
+        .filter((val) => Number.isFinite(val) && val > 0);
+
+    let historicalAvg = baseDuration;
+    if (recordedDurations.length > 0) {
+        const total = recordedDurations.reduce((sum, val) => sum + val, 0);
+        historicalAvg = total / recordedDurations.length;
+    }
+    else {
+        // will use trend adjusyment (up to additonal 25%) based on the recent served entries
+        const loadFactor = Math.min(1 + pastEntries.length * 0.02, 1.25);
+        historicalAvg = baseDuration * loadFactor;
+    }
+
+    // will blend avg with baseline duration and round to the nearest minute
+    const blendedDuration = Math.max(1, Math.round(historicalAvg * 0.7 + baseDuration * 0.3));
+
+    return {
+        duration: blendedDuration,
+        source: recordedDurations.length > 0 ? "historical_actuals" : "historical_trend",
+        sampleSize: pastEntries.length
+    };
+}
 
 // check if API is working, will also return curr queue items
 router.get('/', async (req, res) => {
@@ -45,10 +111,11 @@ router.post('/join', async (req, res) => {
         });
     }
 
-    // determine estimated duration for service (default will be 15)
-    const duration = service_Durations[service] || 15;
-
     try {
+        // determine estimated duration for service using historical data
+        const smartEstimate = await getSmartWaitTimeFeature(service);
+        const duration = smartEstimate.duration;
+
         // count num people curr in specific service queue
         const waitingCount = await QueueEntry.count({
             where: { service: service, status: "waiting" }
@@ -95,11 +162,16 @@ router.post('/join', async (req, res) => {
             if (typeof notifications.checkQueue === 'function') await notifications.checkQueue(activeQueue);
         }
 
-        // return response once created along w/ updated queue data
+        // return response once created along w/ updated queue data and historical estimation info
         return res.status(201).json({
             success: true,
             message: "Successfully joined queue.",
-            data: userEntry
+            data: userEntry,
+            waitTimeMeta: {
+                smartDurationMinutes: duration,
+                estimationSource: smartEstimate.source,
+                historicalSampleSize: smartEstimate.sampleSize
+            }
         });
     } catch (err) {
         return res.status(500).json({ success: false, message: "Database error" });
@@ -138,7 +210,8 @@ router.post('/leave', async (req, res) => {
             order: [['createdAt', 'ASC']]
         });
 
-        const duration = service_Durations[removedService] || 15;
+        const smartEstimate = await getSmartWaitTimeFeature(removedService);
+        const duration = smartEstimate.duration;
         for (let k = 0; k < remainingWaiting.length; k++) {
             const newPos = k + 1;
             remainingWaiting[k].position = newPos;
@@ -251,5 +324,5 @@ router.put('/cancel', async (req, res) => {
     }
 });
 
-// export router + service_Durations to give access to unit tests and server.js
-module.exports = { router, service_Durations };
+// export router + service_Durations + getSmartWaitTimeFeature to give access to unit tests and server.js
+module.exports = { router, service_Durations, getSmartWaitTimeFeature };

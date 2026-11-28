@@ -161,7 +161,7 @@ describe('Unit Tests for User Module', () => {
         expect(updated.status).toBe("Canceled");
     });
 
-    // Joining must link the entry to the service Queue and the user (foreign keys)
+    // test 7: Joining must link the entry to the service Queue and the user (foreign keys)
     test('Joining links the entry to the service Queue and user', async () => {
         const { Service, Queue, UserCredentials } = require('../tables');
         const svc = await Service.create({
@@ -181,5 +181,64 @@ describe('Unit Tests for User Module', () => {
         const entry = await QueueEntry.findOne({ where: { userName: "fk@test.com" } });
         expect(entry.queueId).toBe(queue.id);
         expect(entry.userId).toBe(user.id);
+    });
+
+    // test 8: will test smart wait-time estimation using historical served entries
+    // expected output: wait time should reflect historical service durations rather than static baseline
+    test('Join route adjusts estimated wait time using historical served entries', async () => {
+        // add hypothetical served entries for academic advisign into database
+        await QueueEntry.create({
+            userName: "Past Student 1",
+            service: "Academic Advising",
+            position: 1,
+            queueDate: "2026-10-10",
+            queueTime: "09:00",
+            status: "served",
+            actualDuration: 40
+        });
+
+        await QueueEntry.create({
+            userName: "Past Student 2",
+            service: "Academic Advising",
+            position: 2,
+            queueDate: "2026-10-10",
+            queueTime: "09:40",
+            status: "served",
+            actualDuration: 50
+        });
+
+        // add a currently waiting person so the next joiner is at position 2
+        await QueueEntry.create({
+            userName: "Current Waiting User",
+            service: "Academic Advising",
+            position: 1,
+            queueDate: "2026-10-12",
+            queueTime: "07:00",
+            status: "waiting"
+        });
+
+        const validExample = {
+            userName: "Smart Test User",
+            service: "Academic Advising",
+            queueDate: "2026-10-12",
+            queueTime: "07:15",
+            cardName: "Smart Test User",
+            cardNumber: "1234567898765432",
+            expDate: "07/29",
+            cvv: "123"
+        };
+
+        const response = await sendRequest(importApp).post('/api/queue/join').send(validExample);
+
+        // expected output:
+        // historicalAvg = 30 * 1.04 = 31.2; blended = Math.round(31.2 * 0.7 + 30 * 0.3) = 31
+        // position 2 => estimatedWaitTime = (2 - 1) * 31 = 31
+        expect(response.statusCode).toBe(201);
+        expect(response.body.data.position).toBe(2);
+        expect(response.body.data.estimatedWaitTime).toBe(31);
+        expect(response.body.waitTimeMeta).toBeDefined();
+        expect(response.body.waitTimeMeta.smartDurationMinutes).toBe(31);
+        expect(response.body.waitTimeMeta.estimationSource).toBe("historical_trend");
+        expect(response.body.waitTimeMeta.historicalSampleSize).toBe(2);
     });
 });
