@@ -3,7 +3,7 @@ const express = require('express');
 const router = express.Router();
 const notifications = require('./notifications');
 const { isServiceOpen } = require('./services');
-const { QueueEntry, Service, Queue, UserCredentials } = require('../tables');
+const { QueueEntry, Service, Queue, UserCredentials, NotificationHistory } = require('../tables');
 
 // wait-time estimation logic
 // rule based: position * expected duration
@@ -44,8 +44,33 @@ async function getSmartWaitTimeFeature(serviceName) {
         // non-fatal: fall back to baseline duration
     }
 
-    // if no historical data exists, return baseline duration
+    // If there are no served QueueEntry rows, use the persisted served history.
+    // (In normal use a served entry is removed from QueueEntry and recorded in NotificationHistory.)
     if (!pastEntries || pastEntries.length === 0) {
+        let servedHistory = [];
+        try {
+            servedHistory = await NotificationHistory.findAll({
+                where: { type: "history", outcome: "Served", service: serviceName }
+            });
+        } catch (e) {
+            // non-fatal: fall back to the baseline duration
+        }
+
+        if (servedHistory.length > 0) {
+            let total = 0;
+            for (let i = 0; i < servedHistory.length; i++) {
+                total = total + (Number(servedHistory[i].wait) || 0);
+            }
+            const historicalAvg = total / servedHistory.length;
+            const actualBlended = Math.max(1, Math.round(historicalAvg * 0.7 + baseDuration * 0.3));
+            return {
+                duration: actualBlended,
+                source: "historical_actuals",
+                sampleSize: servedHistory.length
+            };
+        }
+
+        // if no historical data exists, return baseline duration
         return {
             duration: baseDuration,
             source: "baseline",
@@ -243,6 +268,31 @@ router.get('/status', async (req, res) => {
         return res.status(200).json({ 
             success: true, 
             queue: activeQueue 
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Database error" });
+    }
+});
+
+// route: smart wait-time estimate for a service (history-based)
+// GET /api/queue/smart-estimate?service=Name
+router.get('/smart-estimate', async function (req, res) {
+    const service = String(req.query.service || "").trim();
+    if (!service) {
+        return res.status(400).json({ success: false, message: "Service is required." });
+    }
+
+    try {
+        const estimate = await getSmartWaitTimeFeature(service);
+        const waiting = await QueueEntry.count({ where: { service: service, status: "waiting" } });
+        return res.json({
+            success: true,
+            service: service,
+            durationMinutes: estimate.duration,
+            source: estimate.source,
+            sampleSize: estimate.sampleSize,
+            waiting: waiting,
+            estimatedWait: waiting * estimate.duration
         });
     } catch (err) {
         return res.status(500).json({ success: false, message: "Database error" });

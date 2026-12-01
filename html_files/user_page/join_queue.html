@@ -13,7 +13,7 @@
         <script src="../../javascript_files/bell.js"></script>
     </head>
     <!-- When the page is shown (also after pressing Back), updateWaitTime and showLocationStatus functions called -->
-    <body onpageshow="updateWaitTime(); showLocationStatus()">
+    <body onpageshow="updateWaitTime(); showLocationStatus(); loadSmartEstimate()">
         <header>
             <div class="brand"><img src="../../images/logo.svg" alt="QueueSmart" width="32" height="32"><h2>QueueSmart</h2></div>
             <!-- Navigation to other files -->
@@ -59,7 +59,7 @@
                 <div class="form-group">
                     <label for="service">Select Service: <span style="color:red;">*</span></label>
                     <!-- When service selected, updateWaitTime and showLocationStatus functions called -->
-                    <select id="service" name="service" required onchange="updateWaitTime(); showLocationStatus()">
+                    <select id="service" name="service" required onchange="updateWaitTime(); showLocationStatus(); loadSmartEstimate()">
                         <option value="" disabled selected>-- Please Select a Service --</option>
                         <option value="Academic Advising">Academic Advising</option>
                         <option value="Financial Aid Office">Financial Aid Office</option>
@@ -78,6 +78,7 @@
                     <p style="margin: 0;"><strong>Estimated Wait Time:</strong> <span id="est-wait">Select a service above</span></p>
                     <p style="margin: 5px 0 0 0;"><strong>Fee to Join Queue:</strong> <span id="service-fee">$0.00</span></p>
                     <p style="margin: 5px 0 0 0;"><strong>Spots Left:</strong> <span id="spots-left">-</span></p>
+                    <p style="margin: 5px 0 0 0;"><strong>Smart Estimate:</strong> <span id="smart-estimate">Select a service above</span></p>
                 </div>
 
                 <!-- Calendar Feature: User can view time slots and join a queue from calendar -->
@@ -207,6 +208,37 @@
                 else {
                     waitTime.innerText = "Select a service above";
                     queueFee.innerText = "$0.00";
+                }
+            }
+
+            // loadSmartEstimate(): asks the Smart Wait-Time feature for a history-based estimate
+            async function loadSmartEstimate() {
+                const service = document.getElementById("service").value;
+                const box = document.getElementById("smart-estimate");
+
+                if (service === "") {
+                    box.innerText = "Select a service above";
+                    return;
+                }
+
+                try {
+                    const response = await fetch('/api/queue/smart-estimate?service=' + encodeURIComponent(service));
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        box.innerText = "-";
+                        return;
+                    }
+
+                    let why = "baseline (no history yet)";
+                    if (data.source === "historical_actuals") {
+                        why = "based on " + data.sampleSize + " past served visits";
+                    } else if (data.source === "historical_trend") {
+                        why = "trend from recent activity";
+                    }
+
+                    box.innerText = "~" + data.durationMinutes + " min per person (" + why + ")";
+                } catch (err) {
+                    console.log("Could not load the smart estimate.");
                 }
             }
 
