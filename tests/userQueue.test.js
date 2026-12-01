@@ -241,4 +241,38 @@ describe('Unit Tests for User Module', () => {
         expect(response.body.waitTimeMeta.estimationSource).toBe("historical_trend");
         expect(response.body.waitTimeMeta.historicalSampleSize).toBe(2);
     });
+
+    // smart-estimate endpoint: uses persisted served history when no served QueueEntry rows exist
+    test('Smart estimate endpoint uses served history', async () => {
+        const { NotificationHistory } = require('../tables');
+        await NotificationHistory.create({ userName: "h1@test.com", type: "history", message: "served", service: "Academic Advising", outcome: "Served", wait: 40, date: "2026-10-10" });
+        await NotificationHistory.create({ userName: "h2@test.com", type: "history", message: "served", service: "Academic Advising", outcome: "Served", wait: 50, date: "2026-10-10" });
+
+        const response = await sendRequest(importApp).get('/api/queue/smart-estimate?service=Academic Advising');
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.success).toBe(true);
+        expect(response.body.source).toBe("historical_actuals");
+        expect(response.body.sampleSize).toBe(2);
+        // avg 45 blended with baseline 30 => round(45*0.7 + 30*0.3) = 41
+        expect(response.body.durationMinutes).toBe(41);
+    });
+
+    // smart-estimate endpoint: falls back to baseline when there is no history
+    test('Smart estimate endpoint falls back to baseline', async () => {
+        const response = await sendRequest(importApp).get('/api/queue/smart-estimate?service=Academic Advising');
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.success).toBe(true);
+        expect(response.body.source).toBe("baseline");
+        expect(response.body.durationMinutes).toBe(30);
+    });
+
+    // smart-estimate endpoint: requires a service name
+    test('Smart estimate endpoint requires a service', async () => {
+        const response = await sendRequest(importApp).get('/api/queue/smart-estimate');
+
+        expect(response.statusCode).toBe(400);
+        expect(response.body.success).toBe(false);
+    });
 });

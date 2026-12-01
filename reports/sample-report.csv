@@ -1,0 +1,18 @@
+Totals
+Served,Missed,Left,Average Wait (min),No-Show Rate (%)
+4,1,1,14,20
+
+By Service
+Service,Served,Missed,Left,Average Wait (min),Priority,Duration (min)
+Academic Advising,3,1,0,17,High,30
+Tutoring Services,1,0,0,4,Low,5
+Financial Aid Office,0,0,1,0,Medium,24
+
+By User
+User,Served,Missed,Left,Total Wait (min)
+frank@school.edu,1,0,0,4
+carol@school.edu,1,0,0,22
+bob@school.edu,1,0,0,12
+alice@school.edu,1,0,0,18
+erin@school.edu,0,0,1,0
+dave@school.edu,0,1,0,0
