@@ -17,7 +17,7 @@ let bellQueue = [];
 // Put the bell in the header, just before the Logout link
 function addBell() {
     const userName = sessionStorage.getItem("userName");
-    const logout = document.querySelector('nav a[href="login.html"]');
+    const logout = document.querySelector('nav a[href="../home_page/login.html"]');
 
     // Nobody is logged in (or the page has no Logout link): no bell
     if (userName === null || logout === null) {
