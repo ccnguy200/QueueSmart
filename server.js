@@ -28,12 +28,13 @@ function requireAdmin(req, res, next) {
 app.use(cors());
 app.use(bodyParser.json());
 
-// Front-end pages (second/) and images, so the pages can call the API on the same server
-app.use('/second', express.static(path.join(__dirname, 'second')));
+// Front-end pages (html_files/), javascript files, and images, so the pages can call the API on the same server
+app.use('/html_files', express.static(path.join(__dirname, 'html_files')));
 app.use('/images', express.static(path.join(__dirname, 'images')));
+app.use('/javascript_files', express.static(path.join(__dirname, 'javascript_files')));
 
 // Front-end files in the main folder (server.js, routes/ and tests/ are not shared)
-const frontEndFiles = ['index.html', 'styles.css', 'authentication.js', 'popup.js', 'location.js', 'bell.js'];
+const frontEndFiles = ['index.html', 'styles.css'];
 for (let i = 0; i < frontEndFiles.length; i++) {
     app.get('/' + frontEndFiles[i], function (req, res) {
         res.sendFile(frontEndFiles[i], { root: __dirname });

@@ -77,11 +77,11 @@ async function register() {
 }
 
 function goToAdminDashboard() {
-    window.location.href = "admin_dashboard.html";
+    window.location.href = "../admin_page/admin_dashboard.html";
 }
 
 function goToUserDashboard() {
-    window.location.href = "user_dashboard.html";
+    window.location.href = "../user_page/user_dashboard.html";
 }
 
 function adminRegister() {

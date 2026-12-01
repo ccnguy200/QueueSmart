@@ -10,8 +10,8 @@ describe('front-end pages', function () {
         expect(response.text).toContain("<title>QueueSmart</title>");
     });
 
-    test('pages in second/ open', async function () {
-        const response = await request(app).get('/second/login.html');
+    test('pages in html_files/ open', async function () {
+        const response = await request(app).get('/html_files/home_page/login.html');
 
         expect(response.status).toBe(200);
         expect(response.text).toContain("<title>Login</title>");
@@ -23,8 +23,8 @@ describe('front-end pages', function () {
         expect(response.status).toBe(200);
     });
 
-    test('front-end files in the main folder open', async function () {
-        const files = ['/index.html', '/styles.css', '/authentication.js', '/popup.js', '/location.js', '/bell.js'];
+    test('front-end files in the main and javascript folder open', async function () {
+        const files = ['/index.html', '/styles.css', '/javascript_files/authentication.js', '/javascript_files/popup.js', '/javascript_files/location.js', '/javascript_files/bell.js'];
 
         for (let i = 0; i < files.length; i++) {
             const response = await request(app).get(files[i]);
