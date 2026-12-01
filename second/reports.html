@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <!-- Set title for browser tab -->
+        <title>Reports</title>
+
+        <!-- Link style sheet for uniform design and text -->
+        <link rel="stylesheet" href="../styles.css">
+    </head>
+    <body>
+        <header>
+            <div class="brand"><img src="../images/logo.svg" alt="QueueSmart" width="32" height="32"><h2>QueueSmart &mdash; Admin</h2></div>
+            <!-- Navigation to other admin files -->
+            <nav>
+                <ul>
+                    <li><a href="admin_dashboard.html">Admin Dashboard</a></li>
+                    <li><a href="service_management.html">Service Management</a></li>
+                    <li><a href="queue_management.html">Queue Management</a></li>
+                    <li><a href="now_serving.html" target="_blank">Now Serving</a></li>
+                    <li><a href="admin_calendar.html">View Calendar</a></li>
+                    <!-- Reporting module (this page) -->
+                    <li><a href="reports.html" class="active">Reports</a></li>
+                    <li><a href="login.html">Logout</a></li>
+                </ul>
+            </nav>
+        </header>
+
+        <h1>Reports</h1>
+        <p>Generate usage reports and export them as CSV. Filters are optional.</p>
+
+        <!-- Filters -->
+        <div class="card">
+            <h3>Filters</h3>
+            <div class="two-col">
+                <div>
+                    <div class="form-group">
+                        <label for="start">Start Date</label>
+                        <input type="date" id="start">
+                    </div>
+                    <div class="form-group">
+                        <label for="end">End Date</label>
+                        <input type="date" id="end">
+                    </div>
+                </div>
+                <div>
+                    <div class="form-group">
+                        <label for="service">Service</label>
+                        <select id="service">
+                            <option value="">All services</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>&nbsp;</label>
+                        <button class="btn" onclick="generateReport()">Generate Report</button>
+                    </div>
+                </div>
+            </div>
+            <p id="report-status" class="hint"></p>
+        </div>
+
+        <!-- Summary -->
+        <div class="summary">
+            <div class="card"><p>People Served</p><p class="number" id="stat-served">0</p></div>
+            <div class="card"><p>Currently Waiting</p><p class="number" id="stat-waiting">0</p></div>
+            <div class="card"><p>Canceled</p><p class="number" id="stat-canceled">0</p></div>
+            <div class="card"><p>Average Wait</p><p class="number" id="stat-avg">0 min</p></div>
+        </div>
+
+        <!-- Per-service activity -->
+        <div class="card">
+            <h3>Service Details &amp; Queue Activity</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Service</th>
+                        <th>Served</th>
+                        <th>Missed</th>
+                        <th>Left</th>
+                        <th>Waiting</th>
+                        <th>Canceled</th>
+                        <th>Avg Wait</th>
+                    </tr>
+                </thead>
+                <tbody id="service-body"></tbody>
+            </table>
+            <p>
+                <button class="btn-secondary" onclick="exportReport('summary')">Export Summary CSV</button>
+            </p>
+        </div>
+
+        <!-- User participation -->
+        <div class="card">
+            <h3>Users &amp; Queue Participation</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Full Name</th>
+                        <th>Total</th>
+                        <th>Served</th>
+                        <th>Missed</th>
+                        <th>Left</th>
+                        <th>Waiting</th>
+                        <th>Canceled</th>
+                        <th>Avg Wait</th>
+                    </tr>
+                </thead>
+                <tbody id="user-body"></tbody>
+            </table>
+            <p>
+                <button class="btn-secondary" onclick="exportReport('users')">Export Users CSV</button>
+                <button class="btn-secondary" onclick="exportReport('history')">Export Full History CSV</button>
+            </p>
+        </div>
+
+        <script>
+            // Load the services into the filter dropdown
+            async function loadServices() {
+                try {
+                    const response = await fetch('/api/services');
+                    const data = await response.json();
+                    const select = document.getElementById('service');
+                    for (let i = 0; i < data.services.length; i++) {
+                        const opt = document.createElement('option');
+                        opt.value = data.services[i].name;
+                        opt.innerText = data.services[i].name;
+                        select.appendChild(opt);
+                    }
+                } catch (err) {
+                    console.log('Could not load services.');
+                }
+            }
+
+            // Build the query string from the current filters
+            function filterQuery() {
+                const params = new URLSearchParams();
+                const start = document.getElementById('start').value;
+                const end = document.getElementById('end').value;
+                const service = document.getElementById('service').value;
+                if (start) params.set('start', start);
+                if (end) params.set('end', end);
+                if (service) params.set('service', service);
+                return params.toString();
+            }
+
+            // Fetch and render the report
+            async function generateReport() {
+                const query = filterQuery();
+                const status = document.getElementById('report-status');
+                status.innerText = 'Loading...';
+
+                try {
+                    const summaryRes = await fetch('/api/reports/summary?' + query);
+                    const summaryData = await summaryRes.json();
+                    const usersRes = await fetch('/api/reports/users?' + query);
+                    const usersData = await usersRes.json();
+
+                    if (!summaryData.success || !usersData.success) {
+                        status.innerText = 'Could not generate the report.';
+                        return;
+                    }
+
+                    renderSummary(summaryData.summary);
+                    renderServices(summaryData.byService);
+                    renderUsers(usersData.users);
+                    status.innerText = 'Report generated.';
+                } catch (err) {
+                    status.innerText = 'Server error. Could not generate the report.';
+                }
+            }
+
+            function renderSummary(summary) {
+                document.getElementById('stat-served').innerText = summary.served;
+                document.getElementById('stat-waiting').innerText = summary.waiting;
+                document.getElementById('stat-canceled').innerText = summary.canceled;
+                document.getElementById('stat-avg').innerText = summary.avgWait + ' min';
+            }
+
+            function renderServices(rows) {
+                const body = document.getElementById('service-body');
+                body.innerHTML = '';
+                for (let i = 0; i < rows.length; i++) {
+                    const r = rows[i];
+                    const tr = document.createElement('tr');
+                    tr.innerHTML =
+                        '<td>' + r.service + '</td>' +
+                        '<td>' + r.served + '</td>' +
+                        '<td>' + r.missed + '</td>' +
+                        '<td>' + r.left + '</td>' +
+                        '<td>' + r.waiting + '</td>' +
+                        '<td>' + r.canceled + '</td>' +
+                        '<td>' + r.avgWait + ' min</td>';
+                    body.appendChild(tr);
+                }
+                if (rows.length === 0) {
+                    body.innerHTML = '<tr><td colspan="7">No activity for these filters.</td></tr>';
+                }
+            }
+
+            function renderUsers(rows) {
+                const body = document.getElementById('user-body');
+                body.innerHTML = '';
+                for (let i = 0; i < rows.length; i++) {
+                    const r = rows[i];
+                    const tr = document.createElement('tr');
+                    tr.innerHTML =
+                        '<td>' + r.userName + '</td>' +
+                        '<td>' + (r.fullName || '-') + '</td>' +
+                        '<td>' + r.total + '</td>' +
+                        '<td>' + r.served + '</td>' +
+                        '<td>' + r.missed + '</td>' +
+                        '<td>' + r.left + '</td>' +
+                        '<td>' + r.waiting + '</td>' +
+                        '<td>' + r.canceled + '</td>' +
+                        '<td>' + r.avgWait + ' min</td>';
+                    body.appendChild(tr);
+                }
+                if (rows.length === 0) {
+                    body.innerHTML = '<tr><td colspan="9">No user participation for these filters.</td></tr>';
+                }
+            }
+
+            // Download the CSV export for the given report type
+            function exportReport(type) {
+                const query = filterQuery();
+                const url = '/api/reports/export?type=' + encodeURIComponent(type) + (query ? '&' + query : '');
+                window.location.href = url;
+            }
+
+            // Initial load
+            loadServices();
+            generateReport();
+        </script>
+    </body>
+</html>

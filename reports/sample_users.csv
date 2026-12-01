@@ -1,0 +1,9 @@
+User,Full Name,Total,Served,Missed,Left,Waiting,Canceled,Avg Wait (min)
+carol@school.edu,Carol Diaz,2,2,0,0,0,0,13
+erin@school.edu,Erin Park,1,0,0,1,0,0,0
+dave@school.edu,Dave Lee,1,0,1,0,0,0,0
+bob@school.edu,Bob Smith,1,1,0,0,0,0,12
+alice@school.edu,Alice Johnson,1,1,0,0,0,0,18
+frank@school.edu,,1,0,0,0,1,0,0
+grace@school.edu,,1,0,0,0,1,0,0
+heidi@school.edu,,1,0,0,0,0,1,0

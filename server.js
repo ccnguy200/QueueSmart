@@ -11,6 +11,8 @@ const { router: serviceRouter, seedServices } = require('./routes/services');
 const { router: historyRouter } = require('./routes/history');
 const { router: adminQueueRouter } = require('./routes/adminQueue');
 const { router: authRouter, resetUsers } = require('./routes/auth');
+const { router: reportRouter } = require('./routes/reports');
+const { router: smartRouter } = require('./routes/smart');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -53,6 +55,12 @@ app.use('/api/admin/queue', adminQueueRouter);
 
 // Mount Authentication Routes
 app.use('/api/auth', authRouter);
+
+// Mount Reporting API Routes (Administrator)
+app.use('/api/reports', reportRouter);
+
+// Mount Smart Queue Assistant API Routes
+app.use('/api/smart', smartRouter);
 
 // Health check route
 app.get('/api/health', (req, res) => {

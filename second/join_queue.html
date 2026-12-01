@@ -59,7 +59,7 @@
                 <div class="form-group">
                     <label for="service">Select Service: <span style="color:red;">*</span></label>
                     <!-- When service selected, updateWaitTime and showLocationStatus functions called -->
-                    <select id="service" name="service" required onchange="updateWaitTime(); showLocationStatus()">
+                    <select id="service" name="service" required onchange="updateWaitTime(); showLocationStatus(); loadSmartSuggestions()">
                         <option value="" disabled selected>-- Please Select a Service --</option>
                         <option value="Academic Advising">Academic Advising</option>
                         <option value="Financial Aid Office">Financial Aid Office</option>
@@ -141,6 +141,14 @@
             </form>
         </div>
 
+        <!-- Smart Queue Assistant: history-based wait estimate, best time to join, shorter alternatives -->
+        <div class="card" id="smart-card">
+            <h3>Smart Suggestions</h3>
+            <p id="smart-recommendation">Select a service to see a smart estimate.</p>
+            <p id="smart-best-time"></p>
+            <p id="smart-alternatives"></p>
+        </div>
+
         <!-- updateWaitTime(): will display estimated wait time for selected service by the user + fee to join -->
         <!-- Note: mock data used -->
         <script>
@@ -207,6 +215,48 @@
                 else {
                     waitTime.innerText = "Select a service above";
                     queueFee.innerText = "$0.00";
+                }
+            }
+
+            // loadSmartSuggestions(): asks the Smart Queue Assistant for a history-based
+            // wait estimate, the least-busy time to join, and shorter alternatives.
+            async function loadSmartSuggestions() {
+                const service = document.getElementById("service").value;
+                const recommendation = document.getElementById("smart-recommendation");
+                const bestTime = document.getElementById("smart-best-time");
+                const alternatives = document.getElementById("smart-alternatives");
+
+                if (service === "") {
+                    recommendation.innerText = "Select a service to see a smart estimate.";
+                    bestTime.innerText = "";
+                    alternatives.innerText = "";
+                    return;
+                }
+
+                try {
+                    const response = await fetch('/api/smart/assistant?service=' + encodeURIComponent(service));
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        return;
+                    }
+
+                    recommendation.innerText = data.recommendation || "";
+                    if (data.bestTime) {
+                        bestTime.innerText = "Best time to join: " + data.bestTime;
+                    } else {
+                        bestTime.innerText = "Best time to join: not enough history yet.";
+                    }
+                    if (data.alternatives && data.alternatives.length > 0) {
+                        let parts = [];
+                        for (let i = 0; i < data.alternatives.length; i++) {
+                            parts.push(data.alternatives[i].service + " (~" + data.alternatives[i].wait + " min)");
+                        }
+                        alternatives.innerText = "Shorter queues right now: " + parts.join(", ");
+                    } else {
+                        alternatives.innerText = "No shorter queue right now.";
+                    }
+                } catch (err) {
+                    console.log("Could not load smart suggestions.");
                 }
             }
 
@@ -562,6 +612,7 @@
             // will run when the page is shown (also after the Back button)
             window.addEventListener('pageshow', loadCurrentQueue);
             window.addEventListener('pageshow', loadQueueInfo);
+            window.addEventListener('pageshow', loadSmartSuggestions);
         </script>
 
     </body>
