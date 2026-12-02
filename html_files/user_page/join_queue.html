@@ -161,8 +161,8 @@
             }
 
             // Each person can only be in one queue at a time
-            // Note: mock data, the user is already in the Academic Advising queue
-            let currentQueue = "Academic Advising";
+            // (set from the backend by loadCurrentQueue() when a user is logged in)
+            let currentQueue = null;
 
             // Id of the user's entry in the backend queue ("" = no entry)
             let currentQueueId = "";
@@ -178,7 +178,6 @@
 
             function updateWaitTime() {
                 const serviceSelected = document.getElementById("service").value;
-                const waitTime = document.getElementById("est-wait");
                 const queueFee = document.getElementById("service-fee");
                 const spotsLeft = document.getElementById("spots-left");
 
@@ -193,20 +192,17 @@
                     spotsLeft.innerText = (maxQueueSize[serviceSelected] - queueSize[serviceSelected]) + " of " + maxQueueSize[serviceSelected];
                 }
 
+                // The wait estimate itself comes from the Smart Wait-Time feature (loadSmartEstimate)
                 if (serviceSelected === "Academic Advising") {
-                    waitTime.innerText = "30 minutes";
                     queueFee.innerText = "$20.00";
                 }
                 else if (serviceSelected === "Financial Aid Office") {
-                    waitTime.innerText = "24 minutes";
                     queueFee.innerText = "$15.00";
                 }
                 else if (serviceSelected === "Tutoring Services") {
-                    waitTime.innerText = "5 minutes";
                     queueFee.innerText = "$10.00";
                 }
                 else {
-                    waitTime.innerText = "Select a service above";
                     queueFee.innerText = "$0.00";
                 }
             }
@@ -215,8 +211,10 @@
             async function loadSmartEstimate() {
                 const service = document.getElementById("service").value;
                 const box = document.getElementById("smart-estimate");
+                const est = document.getElementById("est-wait");
 
                 if (service === "") {
+                    est.innerText = "Select a service above";
                     box.innerText = "Select a service above";
                     return;
                 }
@@ -225,8 +223,16 @@
                     const response = await fetch('/api/queue/smart-estimate?service=' + encodeURIComponent(service));
                     const data = await response.json();
                     if (!response.ok || !data.success) {
+                        est.innerText = "-";
                         box.innerText = "-";
                         return;
+                    }
+
+                    // The wait for the next person to join (people ahead x per-person estimate)
+                    if (data.estimatedWait > 0) {
+                        est.innerText = "~" + data.estimatedWait + " minutes";
+                    } else {
+                        est.innerText = "No wait — you'd be next";
                     }
 
                     let why = "baseline (no history yet)";

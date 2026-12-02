@@ -73,7 +73,7 @@
                 <h3>By User</h3>
                 <table>
                     <thead>
-                        <tr><th>User</th><th>Served</th><th>Missed</th><th>Left</th><th>Total Wait (min)</th></tr>
+                        <tr><th>User</th><th>Full Name</th><th>Served</th><th>Missed</th><th>Left</th><th>Total Wait (min)</th></tr>
                     </thead>
                     <tbody id="report-by-user"></tbody>
                 </table>
@@ -150,7 +150,7 @@
                     const userBody = document.getElementById("report-by-user");
                     userBody.innerHTML = "";
                     if (data.users.length === 0) {
-                        userBody.innerHTML = '<tr><td colspan="5"><span class="empty">No records.</span></td></tr>';
+                        userBody.innerHTML = '<tr><td colspan="6"><span class="empty">No records.</span></td></tr>';
                     } 
                     else {
                         for (let i = 0; i < data.users.length; i++) {
@@ -158,6 +158,7 @@
                             const tr = document.createElement("tr");
                             tr.innerHTML =
                                 "<td>" + u.userName + "</td>" +
+                                "<td>" + (u.fullName || "-") + "</td>" +
                                 "<td>" + u.served + "</td>" +
                                 "<td>" + u.missed + "</td>" +
                                 "<td>" + u.left + "</td>" +

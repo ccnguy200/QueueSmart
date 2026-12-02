@@ -3,7 +3,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { NotificationHistory, Service, QueueEntry } = require('../tables');
+const { NotificationHistory, Service, QueueEntry, UserProfile } = require('../tables');
 
 function buildWhere(query) {
     const where = { type: "history" };
@@ -21,7 +21,8 @@ function inDateRange(dateStr, from, to) {
 }
 
 // Build the report
-function buildReport(records, services) {
+function buildReport(records, services, nameByEmail) {
+    nameByEmail = nameByEmail || {};
     const byServiceMap = {};
     const usersMap = {};
 
@@ -48,6 +49,7 @@ function buildReport(records, services) {
         if (!usersMap[userName]) {
             usersMap[userName] = {
                 userName: userName,
+                fullName: nameByEmail[String(userName).toLowerCase()] || "",
                 served: 0,
                 missed: 0,
                 left: 0,
@@ -118,6 +120,18 @@ function buildReport(records, services) {
     };
 }
 
+// Map lower-cased email -> full name (from UserProfile)
+async function loadNameByEmail() {
+    const profiles = await UserProfile.findAll();
+    const map = {};
+    for (let i = 0; i < profiles.length; i++) {
+        if (profiles[i].email) {
+            map[String(profiles[i].email).toLowerCase()] = profiles[i].fullName;
+        }
+    }
+    return map;
+}
+
 // JSON report
 router.get('/', async function (req, res) {
     try {
@@ -134,7 +148,8 @@ router.get('/', async function (req, res) {
         });
 
         const services = await Service.findAll();
-        const report = buildReport(records, services);
+        const nameByEmail = await loadNameByEmail();
+        const report = buildReport(records, services, nameByEmail);
 
         return res.json({
             success: true,
@@ -168,7 +183,8 @@ router.get('/export.csv', async function (req, res) {
         });
 
         const services = await Service.findAll();
-        const report = buildReport(records, services);
+        const nameByEmail = await loadNameByEmail();
+        const report = buildReport(records, services, nameByEmail);
 
         // Build CSV
         const lines = [];
@@ -204,11 +220,12 @@ router.get('/export.csv', async function (req, res) {
 
         // By user
         lines.push('By User');
-        lines.push('User,Served,Missed,Left,Total Wait (min)');
+        lines.push('User,Full Name,Served,Missed,Left,Total Wait (min)');
         for (let i = 0; i < report.users.length; i++) {
             const u = report.users[i];
             lines.push([
                 csvEscape(u.userName),
+                csvEscape(u.fullName || ''),
                 u.served,
                 u.missed,
                 u.left,

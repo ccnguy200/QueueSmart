@@ -24,7 +24,7 @@ The CSV has three sections:
 
 **Totals** — Served, Missed, Left, Average Wait (min), No-Show Rate (%)
 **By Service** — per service: Served, Missed, Left, Average Wait (min), Priority, Duration (min)
-**By User** — per user: Served, Missed, Left, Total Wait (min)
+**By User** — per user: User (email), Full Name (from the UserProfile table), Served, Missed, Left, Total Wait (min)
 
 ## How the numbers are produced
 - The report is built from **queue participation history** (`NotificationHistory`
