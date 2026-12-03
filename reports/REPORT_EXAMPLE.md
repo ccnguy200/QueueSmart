@@ -34,7 +34,9 @@ The CSV has three sections:
 - `No-Show Rate` = Missed / (Served + Missed) × 100.
 
 ## Who can access it
-Administrators only. The `/api/admin/reports*` routes are protected by the
-`requireAdmin` middleware in `server.js`, which returns **403** unless the request
-sends `x-admin-role: admin`. The Reports page is reached from the admin
-navigation and is not part of the user-facing screens.
+Administrators only. The `/api/admin/reports*` (and `/api/admin/queue*`) routes are
+protected by the `requireAdmin` middleware, which requires a **server-issued admin
+session**: when an admin logs in (or registers), the server creates a random session
+token and sets it as an httpOnly `qs_admin` cookie (also returned as `token` for API
+clients). Requests without a valid session get **403**. The Reports page is reached
+from the admin navigation and is not part of the user-facing screens.
