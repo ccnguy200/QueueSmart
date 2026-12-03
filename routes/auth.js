@@ -5,6 +5,7 @@ const express = require('express');
 // For encrypting passwords
 const bcrypt = require('bcryptjs');
 const { UserCredentials, UserProfile } = require('../tables');
+const { createAdminSession, ADMIN_SESSION_TTL } = require('../configuration/adminSession');
 const router = express.Router();
 
 async function resetUsers() {
@@ -35,6 +36,13 @@ async function checkLogin(req, res) {
     
     if (!ok) {
         return res.status(401).json({success: false, error: "Incorrect Login"});
+    }
+
+    // Administrators get a real, server-issued session (httpOnly cookie + token)
+    if (user.role === 'admin') {
+        const token = createAdminSession();
+        res.cookie('qs_admin', token, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: ADMIN_SESSION_TTL });
+        return res.json({ success: true, role: user.role, token: token });
     }
 
     res.json({success: true, role: user.role})
@@ -120,6 +128,13 @@ async function checkRegister(req, res) {
         contactInfo: String(req.body.contactInfo || "").trim(),
         preferences: String(req.body.preferences || "").trim()
     });
+
+    // Registering as an admin establishes an admin session immediately
+    if (role === 'admin') {
+        const token = createAdminSession();
+        res.cookie('qs_admin', token, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: ADMIN_SESSION_TTL });
+        return res.json({ success: true, role: role, token: token });
+    }
 
     res.json({success: true, role});
     

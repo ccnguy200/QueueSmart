@@ -1,6 +1,7 @@
 // Unit tests for the Notification Module (routes/notifications.js) and the NotificationHistory table
 const request = require('supertest');
 const app = require('../server');
+const agent = request.agent(app);
 const notifications = require('../routes/notifications');
 const { sequelize, NotificationHistory, UserCredentials } = require('../tables');
 
@@ -32,7 +33,7 @@ function makeEntry(userName, service, status) {
 
 // Get a user's notification messages from the API (newest first)
 async function getMessages(userName) {
-    const response = await request(app).get('/api/notifications').query({ userName: userName });
+    const response = await agent.get('/api/notifications').query({ userName: userName });
     const messages = [];
     for (let i = 0; i < response.body.notifications.length; i++) {
         messages.push(response.body.notifications[i].message);
@@ -44,6 +45,12 @@ async function getMessages(userName) {
 beforeEach(async function () {
     await sequelize.sync({ force: true });
     jest.spyOn(console, 'log').mockImplementation(function () {});
+    // Authenticate as an admin (real server-issued session cookie on the agent)
+    await agent.post('/api/auth/register').send({
+        first: "admin@test.com", second: "password12", role: "admin",
+        cardNumber: "1234567890123456", cardExpiry: "12/29", cardCVV: "123"
+    });
+    await agent.post('/api/auth/login').send({ email: "admin@test.com", password: "password12" });
 });
 
 afterEach(function () {
@@ -224,9 +231,9 @@ describe('checkQueue (trigger 2: user is close to being served)', function () {
 
 describe('GET /api/notifications', function () {
     test('400 when userName is missing, given twice, or too long', async function () {
-        const missing = await request(app).get('/api/notifications');
-        const twice = await request(app).get('/api/notifications?userName=a&userName=b');
-        const tooLong = await request(app).get('/api/notifications').query({ userName: "a".repeat(101) });
+        const missing = await agent.get('/api/notifications');
+        const twice = await agent.get('/api/notifications?userName=a&userName=b');
+        const tooLong = await agent.get('/api/notifications').query({ userName: "a".repeat(101) });
 
         expect(missing.status).toBe(400);
         expect(missing.body).toEqual({ success: false, message: "userName is required." });
@@ -235,7 +242,7 @@ describe('GET /api/notifications', function () {
     });
 
     test('a user with no notifications gets an empty list', async function () {
-        const response = await request(app).get('/api/notifications').query({ userName: "new@email.com" });
+        const response = await agent.get('/api/notifications').query({ userName: "new@email.com" });
 
         expect(response.status).toBe(200);
         expect(response.body).toEqual({ success: true, notifications: [] });
@@ -246,8 +253,8 @@ describe('GET /api/notifications', function () {
         await notifications.addNotification("a@email.com", "almost", "Second");
         await notifications.addNotification("b@email.com", "joined", "Not mine");
 
-        const firstRead = await request(app).get('/api/notifications').query({ userName: "a@email.com" });
-        const secondRead = await request(app).get('/api/notifications').query({ userName: "a@email.com" });
+        const firstRead = await agent.get('/api/notifications').query({ userName: "a@email.com" });
+        const secondRead = await agent.get('/api/notifications').query({ userName: "a@email.com" });
 
         expect(firstRead.body.notifications.length).toBe(2);
         expect(firstRead.body.notifications[0].message).toBe("Second");
@@ -268,7 +275,7 @@ describe('GET /api/notifications', function () {
     test('500 when the database is not working', async function () {
         jest.spyOn(NotificationHistory, 'findAll').mockRejectedValue(new Error("database is down"));
 
-        const response = await request(app).get('/api/notifications').query({ userName: "a@email.com" });
+        const response = await agent.get('/api/notifications').query({ userName: "a@email.com" });
 
         expect(response.status).toBe(500);
         expect(response.body.success).toBe(false);
@@ -277,8 +284,8 @@ describe('GET /api/notifications', function () {
 
 describe('POST /api/notifications/viewed and /api/notifications/:id/viewed', function () {
     test('400 when userName is missing', async function () {
-        const all = await request(app).post('/api/notifications/viewed');
-        const one = await request(app).post('/api/notifications/1/viewed').send({});
+        const all = await agent.post('/api/notifications/viewed');
+        const one = await agent.post('/api/notifications/1/viewed').send({});
 
         expect(all.status).toBe(400);
         expect(all.body).toEqual({ success: false, message: "userName is required." });
@@ -289,7 +296,7 @@ describe('POST /api/notifications/viewed and /api/notifications/:id/viewed', fun
         const first = await notifications.addNotification("a@email.com", "joined", "First");
         await notifications.addNotification("a@email.com", "almost", "Second");
 
-        const response = await request(app).post('/api/notifications/' + first.id + '/viewed').send({ userName: "a@email.com" });
+        const response = await agent.post('/api/notifications/' + first.id + '/viewed').send({ userName: "a@email.com" });
 
         expect(response.status).toBe(200);
         expect((await NotificationHistory.findByPk(first.id)).status).toBe("viewed");
@@ -300,9 +307,9 @@ describe('POST /api/notifications/viewed and /api/notifications/:id/viewed', fun
         const mine = await notifications.addNotification("a@email.com", "joined", "Mine");
         const record = await NotificationHistory.create({ userName: "b@email.com", type: "history", message: "b@email.com was Served from the Tutoring Services queue." });
 
-        const other = await request(app).post('/api/notifications/' + mine.id + '/viewed').send({ userName: "b@email.com" });
-        const history = await request(app).post('/api/notifications/' + record.id + '/viewed').send({ userName: "b@email.com" });
-        const wrong = await request(app).post('/api/notifications/999/viewed').send({ userName: "a@email.com" });
+        const other = await agent.post('/api/notifications/' + mine.id + '/viewed').send({ userName: "b@email.com" });
+        const history = await agent.post('/api/notifications/' + record.id + '/viewed').send({ userName: "b@email.com" });
+        const wrong = await agent.post('/api/notifications/999/viewed').send({ userName: "a@email.com" });
 
         expect(other.status).toBe(404);
         expect(history.status).toBe(404);
@@ -315,7 +322,7 @@ describe('POST /api/notifications/viewed and /api/notifications/:id/viewed', fun
         await notifications.addNotification("a@email.com", "almost", "Second");
         await notifications.addNotification("b@email.com", "joined", "Not mine");
 
-        const response = await request(app).post('/api/notifications/viewed').send({ userName: "a@email.com" });
+        const response = await agent.post('/api/notifications/viewed').send({ userName: "a@email.com" });
 
         expect(response.body).toEqual({ success: true, updated: 2 });
         expect(await NotificationHistory.count({ where: { userName: "a@email.com", status: "viewed" } })).toBe(2);
@@ -326,8 +333,8 @@ describe('POST /api/notifications/viewed and /api/notifications/:id/viewed', fun
         jest.spyOn(NotificationHistory, 'update').mockRejectedValue(new Error("database is down"));
         jest.spyOn(NotificationHistory, 'findOne').mockRejectedValue(new Error("database is down"));
 
-        const all = await request(app).post('/api/notifications/viewed').send({ userName: "a@email.com" });
-        const one = await request(app).post('/api/notifications/1/viewed').send({ userName: "a@email.com" });
+        const all = await agent.post('/api/notifications/viewed').send({ userName: "a@email.com" });
+        const one = await agent.post('/api/notifications/1/viewed').send({ userName: "a@email.com" });
 
         expect(all.status).toBe(500);
         expect(one.status).toBe(500);
@@ -336,7 +343,7 @@ describe('POST /api/notifications/viewed and /api/notifications/:id/viewed', fun
 
 describe('joining and leaving a queue send notifications', function () {
     test('the first person gets "joined" and "almost your turn"', async function () {
-        const join = await request(app).post('/api/queue/join').send(joinRequest("a@email.com", "Financial Aid Office"));
+        const join = await agent.post('/api/queue/join').send(joinRequest("a@email.com", "Financial Aid Office"));
 
         expect(join.status).toBe(201);
         expect(await getMessages("a@email.com")).toEqual([
@@ -346,15 +353,15 @@ describe('joining and leaving a queue send notifications', function () {
     });
 
     test('the third person only gets "joined", then "almost" after someone leaves', async function () {
-        const first = await request(app).post('/api/queue/join').send(joinRequest("a@email.com", "Academic Advising"));
-        await request(app).post('/api/queue/join').send(joinRequest("b@email.com", "Academic Advising"));
-        await request(app).post('/api/queue/join').send(joinRequest("c@email.com", "Academic Advising"));
+        const first = await agent.post('/api/queue/join').send(joinRequest("a@email.com", "Academic Advising"));
+        await agent.post('/api/queue/join').send(joinRequest("b@email.com", "Academic Advising"));
+        await agent.post('/api/queue/join').send(joinRequest("c@email.com", "Academic Advising"));
 
         expect(await getMessages("c@email.com")).toEqual([
             "You joined the Academic Advising queue. You are #3. Estimated wait: 60 minutes."
         ]);
 
-        await request(app).post('/api/queue/leave').send({ queueId: first.body.data.id });
+        await agent.post('/api/queue/leave').send({ queueId: first.body.data.id });
 
         expect(await getMessages("c@email.com")).toEqual([
             "It's almost your turn! You are #2 in the Academic Advising queue.",
@@ -363,14 +370,14 @@ describe('joining and leaving a queue send notifications', function () {
     });
 
     test('after the admin moves someone up, the right person gets "almost your turn"', async function () {
-        await request(app).post('/api/queue/join').send(joinRequest("a@email.com", "Financial Aid Office"));
-        await request(app).post('/api/queue/join').send(joinRequest("b@email.com", "Financial Aid Office"));
-        await request(app).post('/api/queue/join').send(joinRequest("c@email.com", "Financial Aid Office"));
-        const last = await request(app).post('/api/queue/join').send(joinRequest("d@email.com", "Financial Aid Office"));
+        await agent.post('/api/queue/join').send(joinRequest("a@email.com", "Financial Aid Office"));
+        await agent.post('/api/queue/join').send(joinRequest("b@email.com", "Financial Aid Office"));
+        await agent.post('/api/queue/join').send(joinRequest("c@email.com", "Financial Aid Office"));
+        const last = await agent.post('/api/queue/join').send(joinRequest("d@email.com", "Financial Aid Office"));
 
-        await request(app).post('/api/admin/queue/reorder').send({ queueId: last.body.data.id, direction: "up" });
-        await request(app).post('/api/admin/queue/reorder').send({ queueId: last.body.data.id, direction: "up" });
-        await request(app).post('/api/admin/queue/serve').send({ service: "Financial Aid Office" });
+        await agent.post('/api/admin/queue/reorder').send({ queueId: last.body.data.id, direction: "up" });
+        await agent.post('/api/admin/queue/reorder').send({ queueId: last.body.data.id, direction: "up" });
+        await agent.post('/api/admin/queue/serve').send({ service: "Financial Aid Office" });
 
         expect(await getMessages("d@email.com")).toContain("It's almost your turn! You are next in the Financial Aid Office queue.");
         const others = await getMessages("c@email.com");
@@ -379,7 +386,7 @@ describe('joining and leaving a queue send notifications', function () {
     });
 
     test('the notifications are saved in the NotificationHistory table', async function () {
-        const join = await request(app).post('/api/queue/join').send(joinRequest("a@email.com", "Tutoring Services"));
+        const join = await agent.post('/api/queue/join').send(joinRequest("a@email.com", "Tutoring Services"));
         await getMessages("a@email.com");
 
         const rows = await NotificationHistory.findAll({ where: { userName: "a@email.com" } });
@@ -388,7 +395,7 @@ describe('joining and leaving a queue send notifications', function () {
         expect(rows[0].queueEntryId).toBe(join.body.data.id);
         expect(rows[0].status).toBe("sent");
 
-        const response = await request(app).get('/api/notifications').query({ userName: "a@email.com" });
+        const response = await agent.get('/api/notifications').query({ userName: "a@email.com" });
         expect(response.body.notifications[0].queueEntryId).toBe(join.body.data.id);
     });
 });
