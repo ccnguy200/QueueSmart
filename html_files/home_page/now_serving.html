@@ -42,13 +42,19 @@
 
             // Load services and the queue, then build the display
             async function loadDisplay() {
-                const servicesRes = await fetch('/api/services');
-                const servicesData = await servicesRes.json();
-                services = servicesData.services;
+                try {
+                    const servicesRes = await fetch('/api/services');
+                    const servicesData = await servicesRes.json();
+                    services = servicesData.services;
 
-                const queueRes = await fetch('/api/queue/status');
-                const queueData = await queueRes.json();
-                queue = queueData.queue;
+                    const queueRes = await fetch('/api/queue/status');
+                    const queueData = await queueRes.json();
+                    queue = queueData.queue;
+                } catch (err) {
+                    // the server is restarting: keep the last screen, the next check (5 seconds) tries again
+                    console.log("Could not load the display.");
+                    return;
+                }
 
                 renderDisplay();
             }
@@ -125,6 +131,12 @@
                             closedNote = '<p><span class="badge badge-closed">Closed</span> No new people can join.</p>';
                         }
 
+                        // A service the admin added has no desk name yet
+                        let desk = desks[service.name];
+                        if (desk === undefined) {
+                            desk = "Front Desk";
+                        }
+
                         card.innerHTML =
                             "<h3>" + service.name + "</h3>" +
                             closedNote +
@@ -135,12 +147,11 @@
                                 "</div>" +
                                 '<div class="stat">' +
                                     '<div class="label">Please Go To</div>' +
-                                    '<div class="value">' + desks[service.name] + "</div>" +
+                                    '<div class="value">' + desk + "</div>" +
                                 "</div>" +
                             "</div>" +
                             "<p><strong>Up Next:</strong></p>" +
-                            "<ul>" + upNext + "</ul>" +
-                            '<button class="btn-secondary" onclick="callNext(\'' + service.name + '\')">Call Next</button>';
+                            "<ul>" + upNext + "</ul>";
                     }
 
                     display.appendChild(card);
@@ -165,16 +176,6 @@
                     minute = "0" + minute;
                 }
                 document.getElementById("updated-time").innerText = hour + ":" + minute + " " + suffix;
-            }
-
-            // Serve the next person for a service
-            async function callNext(serviceName) {
-                await fetch('/api/admin/queue/serve', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ service: serviceName })
-                });
-                await loadDisplay();
             }
 
             loadDisplay();

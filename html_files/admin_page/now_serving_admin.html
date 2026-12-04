@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>Now Serving &mdash; Admin</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -48,13 +50,19 @@
 
             // Load services and the queue, then build the display
             async function loadDisplay() {
-                const servicesRes = await fetch('/api/services');
-                const servicesData = await servicesRes.json();
-                services = servicesData.services;
+                try {
+                    const servicesRes = await fetch('/api/services');
+                    const servicesData = await servicesRes.json();
+                    services = servicesData.services;
 
-                const queueRes = await fetch('/api/queue/status');
-                const queueData = await queueRes.json();
-                queue = queueData.queue;
+                    const queueRes = await fetch('/api/queue/status');
+                    const queueData = await queueRes.json();
+                    queue = queueData.queue;
+                } catch (err) {
+                    // the server is restarting: keep the last screen, the next check (5 seconds) tries again
+                    console.log("Could not load the display.");
+                    return;
+                }
 
                 renderDisplay();
             }
@@ -131,6 +139,12 @@
                             closedNote = '<p><span class="badge badge-closed">Closed</span> No new people can join.</p>';
                         }
 
+                        // A service the admin added has no desk name yet
+                        let desk = desks[service.name];
+                        if (desk === undefined) {
+                            desk = "Front Desk";
+                        }
+
                         card.innerHTML =
                             "<h3>" + service.name + "</h3>" +
                             closedNote +
@@ -141,7 +155,7 @@
                                 "</div>" +
                                 '<div class="stat">' +
                                     '<div class="label">Please Go To</div>' +
-                                    '<div class="value">' + desks[service.name] + "</div>" +
+                                    '<div class="value">' + desk + "</div>" +
                                 "</div>" +
                             "</div>" +
                             "<p><strong>Up Next:</strong></p>" +

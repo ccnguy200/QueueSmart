@@ -23,8 +23,15 @@ describe('front-end pages', function () {
         expect(response.status).toBe(200);
     });
 
+    test('the browser icon (/favicon.ico) is the logo, not a 404', async function () {
+        const response = await request(app).get('/favicon.ico');
+
+        expect(response.status).toBe(200);
+        expect(response.headers['content-type']).toContain('image/svg+xml');
+    });
+
     test('front-end files in the main and javascript folder open', async function () {
-        const files = ['/index.html', '/styles.css', '/javascript_files/authentication.js', '/javascript_files/popup.js', '/javascript_files/location.js', '/javascript_files/bell.js'];
+        const files = ['/index.html', '/styles.css', '/javascript_files/authentication.js', '/javascript_files/popup.js', '/javascript_files/location.js', '/javascript_files/bell.js', '/javascript_files/guard.js'];
 
         for (let i = 0; i < files.length; i++) {
             const response = await request(app).get(files[i]);
@@ -33,7 +40,7 @@ describe('front-end pages', function () {
     });
 
     test('back-end files are not shared', async function () {
-        const files = ['/server.js', '/package.json', '/routes/notifications.js', '/tests/pages.test.js'];
+        const files = ['/server.js', '/package.json', '/scripts/resetDb.js', '/scripts/seed-demo.js', '/routes/notifications.js', '/routes/cardCheck.js', '/tests/pages.test.js'];
 
         for (let i = 0; i < files.length; i++) {
             const response = await request(app).get(files[i]);

@@ -2,7 +2,9 @@
 const express = require('express');
 const router = express.Router();
 const notifications = require('./notifications');
-const { isServiceOpen } = require('./services');
+const history = require('./history');
+const { hasHtml, isRealDate } = require('./services');
+const { checkCard } = require('./cardCheck');
 const { QueueEntry, Service, Queue, UserCredentials, NotificationHistory } = require('../tables');
 
 // wait-time estimation logic
@@ -104,6 +106,101 @@ async function getSmartWaitTimeFeature(serviceName) {
     };
 }
 
+// will renumber everyone still waiting in a service (keeping their order), give them the smart wait time,
+// and send "almost your turn" to whoever is now near the front
+// every change to a queue (leave, cancel, serve, no-show, remove, move up/down, running late) ends here,
+// so none of them can forget a step
+async function recalculate(service) {
+    const entries = await QueueEntry.findAll({
+        where: { service: service, status: "waiting" },
+        order: [['position', 'ASC'], ['createdAt', 'ASC']]
+    });
+
+    const smartEstimate = await getSmartWaitTimeFeature(service);
+    const duration = smartEstimate.duration;
+    for (let i = 0; i < entries.length; i++) {
+        entries[i].position = i + 1;
+        entries[i].estimatedWaitTime = i * duration;
+        await entries[i].save();
+    }
+
+    // only this service changed, so only its people can need an "almost your turn" alert now
+    await notifications.checkQueue(entries);
+}
+
+// will take an entry out of its queue: remove it, save a history record with the real minutes waited,
+// then renumber the rest (outcome: "Served", "Missed" or "Left Queue")
+async function takeOutOfQueue(entry, outcome) {
+    const service = entry.service;
+    const waitMinutes = Math.max(0, Math.round((Date.now() - new Date(entry.createdAt).getTime()) / 60000));
+    await entry.destroy();
+    await history.recordEntry(entry.userName, service, outcome, waitMinutes);
+    await recalculate(service);
+}
+
+// will swap a waiting entry with the person in front of it ("up") or behind it ("down"), then renumber the queue
+// returns false when there is nobody to swap with
+async function moveEntry(entry, direction) {
+    const siblings = await QueueEntry.findAll({
+        where: { service: entry.service, status: "waiting" },
+        order: [['position', 'ASC'], ['createdAt', 'ASC']]
+    });
+
+    let index = -1;
+    for (let i = 0; i < siblings.length; i++) {
+        if (siblings[i].id === entry.id) {
+            index = i;
+        }
+    }
+
+    let target = index + 1;
+    if (direction === "up") {
+        target = index - 1;
+    }
+    if (index === -1 || target < 0 || target >= siblings.length) {
+        return false;
+    }
+
+    const tempPos = siblings[index].position;
+    siblings[index].position = siblings[target].position;
+    siblings[target].position = tempPos;
+    await siblings[index].save();
+    await siblings[target].save();
+
+    await recalculate(entry.service);
+    return true;
+}
+
+// will check the format of a join request: names, date, time and card (the same format rules as the Join Queue page,
+// so a direct request cannot skip them)
+// returns an error message, or "" if everything is fine
+function checkJoin(body) {
+    const names = [body.userName, body.service, body.cardName];
+    for (let i = 0; i < names.length; i++) {
+        if (names[i] !== undefined && names[i] !== null) {
+            if (typeof names[i] !== "string" || names[i].length > 100) {
+                return "Names must be text of 100 characters or less.";
+            }
+            if (hasHtml(names[i])) {
+                return "Names cannot contain < or >.";
+            }
+        }
+    }
+
+    if (String(body.cardName).trim().length < 2) {
+        return "Cardholder Name must be at least 2 characters.";
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.queueDate)) || !isRealDate(body.queueDate)) {
+        return "Date must be YYYY-MM-DD.";
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.queueTime))) {
+        return "Time must be HH:MM.";
+    }
+
+    return checkCard(body.cardNumber, body.expDate, body.cvv);
+}
+
 // check if API is working, will also return curr queue items
 router.get('/', async (req, res) => {
     try {
@@ -128,23 +225,58 @@ router.post('/join', async (req, res) => {
         });
     }
 
-    // stop new joins when the service queue is closed
-    if (typeof isServiceOpen === 'function' && !(await isServiceOpen(service))) {
+    // check the values (card, date, time, names)
+    const joinError = checkJoin(req.body);
+    if (joinError !== "") {
         return res.status(400).json({
             success: false,
-            message: "This service queue is currently closed."
+            message: joinError
         });
     }
 
     try {
-        // determine estimated duration for service using historical data
-        const smartEstimate = await getSmartWaitTimeFeature(service);
-        const duration = smartEstimate.duration;
+        // the service must exist and be open
+        const svc = await Service.findOne({ where: { name: service } });
+        if (svc === null) {
+            return res.status(400).json({
+                success: false,
+                message: "This service does not exist."
+            });
+        }
+        if (svc.open === false) {
+            return res.status(400).json({
+                success: false,
+                message: "This queue is closed right now."
+            });
+        }
 
         // count num people curr in specific service queue
         const waitingCount = await QueueEntry.count({
             where: { service: service, status: "waiting" }
         });
+
+        // stop new joins when the queue is full
+        if (waitingCount >= svc.maxSize) {
+            return res.status(400).json({
+                success: false,
+                message: "This queue is full. Please try again later."
+            });
+        }
+
+        // one place per person in a queue
+        const alreadyWaiting = await QueueEntry.findOne({
+            where: { userName: userName || "Unknown", service: service, status: "waiting" }
+        });
+        if (alreadyWaiting !== null) {
+            return res.status(409).json({
+                success: false,
+                message: "You are already in this queue."
+            });
+        }
+
+        // determine estimated duration for service using historical data
+        const smartEstimate = await getSmartWaitTimeFeature(service);
+        const duration = smartEstimate.duration;
 
         // update user's position based on curr wait count
         const position = waitingCount + 1;
@@ -156,11 +288,8 @@ router.post('/join', async (req, res) => {
         let queueId = null;
         let userId = null;
         try {
-            const svc = await Service.findOne({ where: { name: service } });
-            if (svc) {
-                const q = await Queue.findOne({ where: { serviceId: svc.id } });
-                if (q) queueId = q.id;
-            }
+            const q = await Queue.findOne({ where: { serviceId: svc.id } });
+            if (q) queueId = q.id;
             const account = await UserCredentials.findOne({ where: { email: String(userName || "").toLowerCase().trim() } });
             if (account) userId = account.id;
         } catch (e) {
@@ -226,29 +355,8 @@ router.post('/leave', async (req, res) => {
             });
         }
 
-        const removedService = entry.service;
-        await entry.destroy();
-
-        // update position + wait time for everyone still waiting in the same service
-        const remainingWaiting = await QueueEntry.findAll({
-            where: { service: removedService, status: "waiting" },
-            order: [['createdAt', 'ASC']]
-        });
-
-        const smartEstimate = await getSmartWaitTimeFeature(removedService);
-        const duration = smartEstimate.duration;
-        for (let k = 0; k < remainingWaiting.length; k++) {
-            const newPos = k + 1;
-            remainingWaiting[k].position = newPos;
-            remainingWaiting[k].estimatedWaitTime = (newPos - 1) * duration;
-            await remainingWaiting[k].save();
-        }
-
-        // send notifications: anyone who is now close to being served
-        if (notifications && typeof notifications.checkQueue === 'function') {
-            const activeQueue = await QueueEntry.findAll();
-            notifications.checkQueue(activeQueue);
-        }
+        // remove the entry, keep a "Left Queue" history record, and update everyone still waiting
+        await takeOutOfQueue(entry, "Left Queue");
 
         return res.status(200).json({
             success: true,
@@ -313,6 +421,14 @@ router.put('/reschedule', async (req, res) => {
         });
     }
 
+    // check to see if the new date and time look right (same rules as joining)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(newDate)) || !isRealDate(newDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(newTime))) {
+        return res.status(400).json({
+            success: false,
+            message: "Date must be YYYY-MM-DD and time must be HH:MM."
+        });
+    }
+
     try {
         const entry = await QueueEntry.findByPk(queueId);
         if (!entry) {
@@ -338,7 +454,7 @@ router.put('/reschedule', async (req, res) => {
 });
 
 // route: cancel an appointment
-// will set target appt status as 'canceled'
+// will take the appointment out of the queue, the same as leaving (history record + everyone behind moves up)
 router.put('/cancel', async (req, res) => {
     // extract queue id
     const { queueId } = req.body;
@@ -360,8 +476,7 @@ router.put('/cancel', async (req, res) => {
             });
         }
 
-        entry.status = "Canceled";
-        await entry.save();
+        await takeOutOfQueue(entry, "Left Queue");
 
         // return message after appt canceled successfully
         return res.status(200).json({
@@ -374,5 +489,84 @@ router.put('/cancel', async (req, res) => {
     }
 });
 
-// export router + service_Durations + getSmartWaitTimeFeature to give access to unit tests and server.js
-module.exports = { router, service_Durations, getSmartWaitTimeFeature };
+// route: running late
+// will move the user back one spot (they swap places with the person behind them)
+router.post('/late', async (req, res) => {
+    // extract queue id
+    const { queueId } = req.body;
+
+    // check to see if queue id was provided
+    if (!queueId) {
+        return res.status(400).json({
+            success: false,
+            message: "Queue ID is required."
+        });
+    }
+
+    try {
+        const entry = await QueueEntry.findByPk(queueId);
+        if (!entry) {
+            return res.status(404).json({
+                success: false,
+                message: "Entry was not found."
+            });
+        }
+
+        const moved = await moveEntry(entry, "down");
+        if (!moved) {
+            return res.status(400).json({
+                success: false,
+                message: "Nobody is behind you, so you cannot move back."
+            });
+        }
+
+        const updated = await QueueEntry.findByPk(queueId);
+        return res.status(200).json({
+            success: true,
+            message: "You moved back one spot.",
+            data: updated
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Database error" });
+    }
+});
+
+// route: check in at the location
+// will mark the user as here, so staff can see it in Queue Management
+router.post('/check-in', async (req, res) => {
+    // extract queue id
+    const { queueId } = req.body;
+
+    // check to see if queue id was provided
+    if (!queueId) {
+        return res.status(400).json({
+            success: false,
+            message: "Queue ID is required."
+        });
+    }
+
+    try {
+        const entry = await QueueEntry.findByPk(queueId);
+        if (!entry) {
+            return res.status(404).json({
+                success: false,
+                message: "Entry was not found."
+            });
+        }
+
+        entry.checkedIn = true;
+        await entry.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "You are checked in.",
+            data: entry
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Database error" });
+    }
+});
+
+// export router + service_Durations + getSmartWaitTimeFeature + the shared queue helpers
+// (admin routes and services use the same recalculate / takeOutOfQueue / moveEntry, so every queue change works the same way)
+module.exports = { router, service_Durations, getSmartWaitTimeFeature, recalculate, takeOutOfQueue, moveEntry };

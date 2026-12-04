@@ -6,21 +6,26 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { UserCredentials, UserProfile } = require('../tables');
 const { createAdminSession, ADMIN_SESSION_TTL } = require('../configuration/adminSession');
+const { checkCard } = require('./cardCheck');
 const router = express.Router();
+
+// Shown when the email does not look like name@place.com
+const EMAIL_MESSAGE = "Please enter a valid email, like name@uh.edu.";
 
 async function resetUsers() {
     await UserProfile.destroy({where: {}, truncate: true});
     await UserCredentials.destroy({where: {}, truncate: true});
 }
 
-// Returns true if the text only has the numbers 0-9
-function isAllDigits(text) {
-    for(let i = 0; i < text.length; i++){
-        if(text[i] < "0" || text[i] > "9"){
-            return false;
-        }
+// Returns true if the text looks like an email: one @, a dot in the part after it, and no spaces
+function isValidEmail(text) {
+    const at = text.indexOf("@");
+    if (at < 1 || at !== text.lastIndexOf("@") || text.indexOf(" ") !== -1) {
+        return false;
     }
-    return true;
+    const domain = text.substring(at + 1);
+    const dot = domain.lastIndexOf(".");
+    return dot > 0 && dot < domain.length - 1;
 }
 
 async function checkLogin(req, res) {
@@ -50,7 +55,7 @@ async function checkLogin(req, res) {
 
 async function checkRegister(req, res) {
     const email = String(req.body.first || "").toLowerCase().trim();
-    const password = req.body.second;
+    const password = String(req.body.second || "");
     const role = req.body.role;
 
 
@@ -64,6 +69,10 @@ async function checkRegister(req, res) {
 
     if (email.length > 100) {
         return res.status(400).json({ success: false, error: "Username must be 100 characters or less." });
+    }
+
+    if (!isValidEmail(email)) {
+        return res.status(400).json({ success: false, error: EMAIL_MESSAGE });
     }
 
     if (password.length < 8 || password.length > 15) {
@@ -85,39 +94,24 @@ async function checkRegister(req, res) {
             return res.status(400).json({success: false, error: "Admins must provide credit card information!"});
         }
 
-        // Card number must be 16 digits
-        if(cardNumber.length !== 16 || !isAllDigits(cardNumber)){
-            return res.status(400).json({success: false, error: "Card Number must be 16 digits (numbers only)!"});
-        }
-
-        // Expiry must look like MM/YY
-        let month = cardExpiry.substring(0, 2);
-        let year = cardExpiry.substring(3, 5);
-        if(cardExpiry.length !== 5 || cardExpiry[2] !== "/" || !isAllDigits(month) || !isAllDigits(year)){
-            return res.status(400).json({success: false, error: "Expiry must be in MM/YY format!"});
-        }
-
-        // Month must be between 01 and 12
-        if(Number(month) < 1 || Number(month) > 12){
-            return res.status(400).json({success: false, error: "Expiry month must be between 01 and 12!"});
-        }
-
-        // Card cannot be expired
-        let now = new Date();
-        let thisMonth = now.getMonth() + 1;
-        let thisYear = now.getFullYear() - 2000;
-        if(Number(year) < thisYear || (Number(year) === thisYear && Number(month) < thisMonth)){
-            return res.status(400).json({success: false, error: "This card has expired!"});
-        }
-
-        // CVV must be 3 digits
-        if(cardCVV.length !== 3 || !isAllDigits(cardCVV)){
-            return res.status(400).json({success: false, error: "CVV must be 3 digits!"});
+        // 16-digit number, MM/YY expiry that has not passed, 3-digit CVV (same rules as joining a queue)
+        const cardError = checkCard(cardNumber, cardExpiry, cardCVV);
+        if(cardError !== ""){
+            return res.status(400).json({success: false, error: cardError});
         }
     }
 
     const hashed = await bcrypt.hash(password, 10);
-    const user = await UserCredentials.create({email, password: hashed, role});
+    let user;
+    try {
+        user = await UserCredentials.create({email, password: hashed, role});
+    } catch (err) {
+        // the table checks the email more strictly (for example it needs an ending like .com)
+        if (err.name === "SequelizeValidationError") {
+            return res.status(400).json({ success: false, error: EMAIL_MESSAGE });
+        }
+        throw err;
+    }
 
     // Create this user's profile in the UserProfile table
     const fullName = String(req.body.fullName || "").trim() || email.split("@")[0];
@@ -155,7 +149,8 @@ router.get('/profile', async function (req, res) {
         }
 
         const profile = await UserProfile.findOne({ where: { userId: user.id } });
-        return res.json({ success: true, profile: profile });
+        // role: the pages use it to check that a user or admin is on the right pages (guard.js)
+        return res.json({ success: true, profile: profile, role: user.role });
     } catch (err) {
         return res.status(500).json({ success: false, error: "Database error" });
     }

@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>History</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -94,9 +96,11 @@
             async function renderHistory() {
                 const filter = document.getElementById("outcome-filter").value;
 
-                let url = '/api/history';
+                // Only the logged-in user's own records
+                const userName = sessionStorage.getItem("userName");
+                let url = '/api/history?userName=' + encodeURIComponent(userName);
                 if (filter !== "All") {
-                    url = '/api/history?outcome=' + encodeURIComponent(filter);
+                    url = url + '&outcome=' + encodeURIComponent(filter);
                 }
 
                 const response = await fetch(url);
@@ -111,11 +115,12 @@
                 for (let i = 0; i < data.history.length; i++) {
                     const record = data.history[i];
                     const row = document.createElement("tr");
-                    row.innerHTML =
-                        "<td>" + record.date + "</td>" +
-                        "<td>" + record.service + "</td>" +
-                        "<td>" + record.wait + " min</td>" +
-                        "<td>" + outcomeBadge(record.outcome) + "</td>";
+                    // Text from the database goes in with innerText, so it can never run as HTML
+                    // (the outcome is always one of the three known values)
+                    row.innerHTML = "<td></td><td></td><td></td><td>" + outcomeBadge(record.outcome) + "</td>";
+                    row.children[0].innerText = record.date;
+                    row.children[1].innerText = record.service;
+                    row.children[2].innerText = record.wait + " min";
 
                     body.appendChild(row);
                     shown = shown + 1;

@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>Queue Status</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -47,7 +49,7 @@
         </header>
 
         <!-- Queue Status Screen -->
-        <!-- Note: Mock Data used -->
+        <!-- The user's own entry from the backend (position, wait, status, check-in) -->
         <h1>Queue Status</h1>
 
         <!-- Shown right after the user joins (join_queue.html sends ?joined=1) -->
@@ -63,13 +65,6 @@
             <p id="alert-message"></p>
         </div>
 
-        <!-- Shown when the user missed their turn -->
-        <div class="card" id="missed-card" style="display:none; border: 2px solid firebrick;">
-            <h3>You missed your turn</h3>
-            <p id="missed-message">You can rejoin the queue within 10 minutes.</p>
-            <button class="btn" id="rejoin-btn" onclick="rejoinQueue()">Rejoin Queue</button>
-        </div>
-
         <div class="grid cols-main">
         <div class="stack">
         <!-- Feature 1: Current position and estimated wait time -->
@@ -78,11 +73,11 @@
             <div class="current">
                 <div class="stat">
                     <div class="label">Current Position</div>
-                    <div class="value" id="position">#3</div>
+                    <div class="value" id="position">-</div>
                 </div>
                 <div class="stat">
                     <div class="label">Estimated Wait Time</div>
-                    <div class="value" id="wait-time">20 minutes</div>
+                    <div class="value" id="wait-time">-</div>
                 </div>
                 <div class="stat">
                     <div class="label">Status</div>
@@ -98,7 +93,7 @@
             <div class="tracker">
                 <div class="step" id="step-0">Waiting</div>
                 <div class="step" id="step-1">Almost Ready</div>
-                <div class="step" id="step-2">Served</div>
+                <div class="step" id="step-2">Now Serving</div>
             </div>
         </div>
 
@@ -149,14 +144,8 @@
 
         <!-- Actions (toolbar adds space when the buttons wrap) -->
         <div class="card toolbar">
-            <!-- Simulates the next status change (UI only) -->
-            <button class="btn" onclick="advanceStatus()">Simulate Next Update</button>
-
-            <!-- Ask for more time (moves the user back one spot, only once) -->
+            <!-- Ask for more time: swap places with the person behind you (saved in the backend) -->
             <button class="btn-secondary" id="late-btn" onclick="runningLate()">I'm Running Late (move back 1 spot)</button>
-
-            <!-- Simulates the user not showing up when called (UI only) -->
-            <button class="btn-secondary" onclick="missTurn()">Simulate Missed Turn</button>
 
             <!-- Leave the queue -->
             <a href="user_dashboard.html" class="btn-danger">Leave Queue</a>
@@ -164,10 +153,10 @@
         </div>
         </div>
 
-        <!-- Note: Mock Data used, no backend -->
+        <!-- Position, wait time and check-in come from the backend (the starting values only show until it answers) -->
         <script>
-            // Possible statuses, in order
-            const statuses = ["Waiting", "Almost Ready", "Served"];
+            // Possible statuses, in order (#1 is "Now Serving", the same word as Queue Management and the lobby screen)
+            const statuses = ["Waiting", "Almost Ready", "Now Serving"];
 
             // Service the user joined (join_queue.html sends ?service=...)
             // Note: mock data, the user starts in the Academic Advising queue
@@ -180,12 +169,8 @@
             // Full name of each service
             const serviceNames = { "Academic Advising": "Academic Advising", "Financial Aid Office": "Financial Aid Office", "Tutoring Services": "Tutoring Services" };
 
-            // Average minutes per person, per service (same as Queue Management)
-            const minutesEach = { "Academic Advising": 10, "Financial Aid Office": 8, "Tutoring Services": 5 };
-            const minutesPerPerson = minutesEach[serviceKey];
-
-            // Current position in the queue (mock)
-            let position = 3;
+            // Current position in the queue (from the backend)
+            let position = 0;
 
             // Index into the statuses array
             let statusIndex = 0;
@@ -193,38 +178,27 @@
             // The building for this queue (from location.js)
             const place = places[serviceKey];
 
-            // Admin setting (mock): send "almost your turn" at this position
+            // "Almost your turn": #2 or closer, or the smart wait time is 10 minutes or less
+            // (the same rule as the notifications in routes/notifications.js)
             const notifyAtPosition = 2;
+            const notifyWithinMinutes = 10;
 
-            // true after the user checks in at the building
+            // true when a place in line (and its wait time in minutes) is close enough for "almost your turn"
+            function isAlmostTurn(place, minutes) {
+                return place <= notifyAtPosition || minutes <= notifyWithinMinutes;
+            }
+
+            // true after the user checks in at the building (saved on the queue entry)
             let checkedIn = false;
 
-            // true after the user asks for more time (only allowed once)
-            let usedLate = false;
+            // Status updates: [message, time], newest first (started by loadMyQueue)
+            let updates = [];
 
-            // true while the user has missed their turn
-            let missed = false;
-
-            // Timer that ends the 10 minutes to rejoin
-            let rejoinTimer = null;
-
-            // true when the 10 minutes to rejoin are over
-            let rejoinOver = false;
-
-            // Mock status updates: [message, time], newest first
-            let updates = [
-                ["Your position is now #3.", "10:05 AM"],
-                ["You joined the " + serviceNames[serviceKey] + " queue.", "10:02 AM"]
-            ];
-
-            // The user's entry in the backend queue (null = not found: nobody logged in sees the mock data)
+            // The user's entry in the backend queue (null until it is loaded)
             let myEntry = null;
 
             // Timer that checks the position again every 15 seconds
             let refreshTimer = null;
-
-            // Minutes per person the backend uses for the wait time (same as routes/userQueue.js)
-            const backendMinutes = { "Academic Advising": 30, "Financial Aid Office": 24, "Tutoring Services": 5 };
 
             // Show the service and building names on the page
             document.getElementById("service-name").innerText = serviceNames[serviceKey];
@@ -232,7 +206,7 @@
 
             // Return the badge class for a status
             function badgeClass(status) {
-                if (status === "Served") {
+                if (status === "Now Serving") {
                     return "badge-served";
                 }
                 if (status === "Almost Ready") {
@@ -245,29 +219,12 @@
             function renderStatus() {
                 const status = statuses[statusIndex];
 
-                // Position is unknown after a missed turn
-                if (missed) {
-                    document.getElementById("position").innerText = "-";
-                } else {
-                    document.getElementById("position").innerText = "#" + position;
-                }
-                // Wait time is 0 once the user has been served, and unknown after a missed turn
-                if (status === "Served") {
-                    document.getElementById("wait-time").innerText = "0 minutes";
-                } else if (missed) {
-                    document.getElementById("wait-time").innerText = "-";
-                } else {
-                    document.getElementById("wait-time").innerText = waitMinutes() + " minutes";
-                }
+                document.getElementById("position").innerText = "#" + position;
+                document.getElementById("wait-time").innerText = waitMinutes() + " minutes";
 
                 const badge = document.getElementById("status-badge");
-                if (missed) {
-                    badge.innerText = "Missed";
-                    badge.className = "badge badge-missed";
-                } else {
-                    badge.innerText = status;
-                    badge.className = "badge " + badgeClass(status);
-                }
+                badge.innerText = status;
+                badge.className = "badge " + badgeClass(status);
 
                 // Highlight the progress steps
                 for (let i = 0; i < statuses.length; i++) {
@@ -276,12 +233,12 @@
 
                     if (i < statusIndex) {
                         step.className = "step done";
-                    } else if (i === statusIndex && !missed) {
+                    } else if (i === statusIndex) {
                         step.className = "step active";
                     }
                 }
 
-                // Show "almost your turn" when close to the front (not served or missed)
+                // Show "almost your turn" when close to the front
                 const alertCard = document.getElementById("alert-card");
                 if (position === 1) {
                     // #1 is the person being called (the same as the Now Serving screen)
@@ -294,17 +251,10 @@
                     document.getElementById("alert-title").innerText = "Almost your turn!";
                     document.getElementById("alert-message").innerText = "Please head to " + place.name + " and check in when you get there.";
                 }
-                if (!missed && status !== "Served" && position <= notifyAtPosition) {
+                if (isAlmostTurn(position, waitMinutes())) {
                     alertCard.style.display = "block";
                 } else {
                     alertCard.style.display = "none";
-                }
-
-                // Show the missed card only while the user has missed their turn
-                if (missed) {
-                    document.getElementById("missed-card").style.display = "block";
-                } else {
-                    document.getElementById("missed-card").style.display = "none";
                 }
 
                 // Build the status updates list
@@ -346,126 +296,34 @@
                 updates.unshift([message, currentTime()]);
             }
 
-            // Move to the next status (UI simulation)
-            function advanceStatus() {
-                if (missed && rejoinOver) {
-                    showPopup("The 10 minutes to rejoin are over. Please click Leave Queue and join again.");
-                    return;
-                }
-                if (missed) {
-                    showPopup("You missed your turn. Please rejoin the queue first.");
-                    return;
-                }
-                if (statuses[statusIndex] === "Served") {
-                    showPopup("You have already been served.");
+            // Ask for more time: swap places with the person behind (the backend moves the user, so every page agrees)
+            async function runningLate() {
+                if (myEntry === null) {
                     return;
                 }
 
-                if (statusIndex === 1) {
-                    // Almost Ready -> Served (the user is at the front now)
-                    statusIndex = 2;
-                    position = 1;
-                    addUpdate("Status changed to: Served.");
-                } else {
-                    // Move up one position
-                    position = position - 1;
-                    addUpdate("Your position is now #" + position + ".");
+                const lateButton = document.getElementById("late-btn");
+                lateButton.disabled = true;
+                try {
+                    const response = await fetch('/api/queue/late', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ queueId: myEntry.id })
+                    });
+                    const data = await response.json();
 
-                    // Close to the front: Almost Ready
-                    if (position <= notifyAtPosition) {
-                        statusIndex = 1;
-                        addUpdate("Status changed to: Almost Ready.");
-
-                        // Notification when it is almost the user's turn
-                        if (!checkedIn) {
-                            addUpdate("Almost your turn! Please head to " + place.name + ".");
-                        }
+                    if (response.ok && data.success) {
+                        addUpdate("You asked for more time. You moved back to #" + data.data.position + ".");
+                        // the move is already in the list, so loading again does not add "Your position is now" too
+                        myEntry = data.data;
+                        await loadMyQueue();
+                    } else {
+                        showPopup(data.message || "Could not move you back.");
                     }
+                } catch (err) {
+                    showPopup("Server Error. Could not connect to server.");
                 }
-
-                renderStatus();
-            }
-
-            // Ask for more time: move back one spot (only once)
-            function runningLate() {
-                if (missed || statuses[statusIndex] === "Served") {
-                    showPopup("You cannot ask for more time right now.");
-                    return;
-                }
-                if (usedLate) {
-                    showPopup("You can only ask for more time once.");
-                    return;
-                }
-
-                usedLate = true;
-                position = position + 1;
-                document.getElementById("late-btn").disabled = true;
-
-                addUpdate("You asked for more time. You moved back to #" + position + ".");
-
-                // Back to Waiting if the user is no longer close to the front
-                if (statusIndex === 1 && position > notifyAtPosition) {
-                    statusIndex = 0;
-                    addUpdate("Status changed to: Waiting.");
-                }
-                renderStatus();
-            }
-
-            // The user did not show up when called (UI simulation)
-            function missTurn() {
-                if (statuses[statusIndex] === "Served") {
-                    showPopup("You have already been served.");
-                    return;
-                }
-                if (missed) {
-                    showPopup("You already missed your turn.");
-                    return;
-                }
-                if (statusIndex !== 1) {
-                    showPopup("You can only miss your turn when it is almost your turn.");
-                    return;
-                }
-
-                missed = true;
-                rejoinOver = false;
-                addUpdate("You missed your turn. You can rejoin within 10 minutes.");
-
-                // The user was not here, so they need to check in again later
-                checkedIn = false;
-                document.getElementById("checkin-badge").innerText = "Not checked in";
-                document.getElementById("checkin-badge").className = "badge badge-waiting";
-                document.getElementById("checkin-area").style.display = "block";
-
-                // Show the rejoin button again (it may be hidden from last time)
-                document.getElementById("missed-message").innerText = "You can rejoin the queue within 10 minutes.";
-                document.getElementById("rejoin-btn").style.display = "inline-block";
-
-                // After 10 minutes the user can no longer rejoin
-                clearTimeout(rejoinTimer);
-                rejoinTimer = setTimeout(endRejoinTime, 10 * 60 * 1000);
-
-                renderStatus();
-            }
-
-            // Put the user back at the end of the queue
-            function rejoinQueue() {
-                clearTimeout(rejoinTimer);
-                clearError();
-                missed = false;
-                rejoinOver = false;
-                statusIndex = 0;
-                position = 4;
-                addUpdate("You rejoined the queue at #" + position + ".");
-                renderStatus();
-            }
-
-            // 10 minutes have passed since the missed turn
-            function endRejoinTime() {
-                if (missed) {
-                    rejoinOver = true;
-                    document.getElementById("missed-message").innerText = "The 10 minutes to rejoin are over. Please click Leave Queue and join again.";
-                    document.getElementById("rejoin-btn").style.display = "none";
-                }
+                lateButton.disabled = false;
             }
 
             // Ask the browser for the user's location
@@ -490,7 +348,7 @@
             }
 
             // Check in: the user must be within 0.5 miles of the building
-            function checkIn(event) {
+            async function checkIn(event) {
                 // event is empty when called from locationFound()
                 if (event) {
                     event.preventDefault();
@@ -501,8 +359,8 @@
                     return;
                 }
 
-                if (missed || statuses[statusIndex] === "Served") {
-                    return showError("You cannot check in right now.");
+                if (myEntry === null) {
+                    return showError("You are not in this queue.");
                 }
 
                 const latText = document.getElementById("latitude").value;
@@ -520,16 +378,35 @@
                     return showError("You are " + miles.toFixed(2) + " miles away. You must be within 0.5 miles of " + place.name + " to check in.");
                 }
 
+                // Save the check-in on the queue entry, so staff see it in Queue Management
+                try {
+                    const response = await fetch('/api/queue/check-in', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ queueId: myEntry.id })
+                    });
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        return showError(data.message || "Could not check you in.");
+                    }
+                } catch (err) {
+                    return showError("Server Error. Could not connect to server.");
+                }
+
                 clearError();
+                showCheckedIn();
+                addUpdate("You checked in at " + place.name + ".");
+                renderStatus();
+            }
+
+            // Show that the user is checked in (after checking in, or when the saved entry says so)
+            function showCheckedIn() {
                 checkedIn = true;
 
                 const badge = document.getElementById("checkin-badge");
                 badge.innerText = "Checked in";
                 badge.className = "badge badge-served";
                 document.getElementById("checkin-area").style.display = "none";
-
-                addUpdate("You checked in at " + place.name + ".");
-                renderStatus();
             }
 
             // Show a validation error
@@ -547,17 +424,9 @@
                 error.style.display = "none";
             }
 
-            // Wait time in minutes
-            // With a backend entry: the backend's own estimate (same as the dashboard)
-            // If the position was changed on this page: people ahead x minutes per person
+            // Wait time in minutes: the backend's own estimate (same as the dashboard and Queue Management)
             function waitMinutes() {
-                if (myEntry !== null) {
-                    if (position === myEntry.position) {
-                        return myEntry.estimatedWaitTime;
-                    }
-                    return (position - 1) * backendMinutes[serviceKey];
-                }
-                return position * minutesPerPerson;
+                return myEntry.estimatedWaitTime;
             }
 
             // The logged in user is not in any queue: say so instead of showing the mock data
@@ -575,7 +444,7 @@
             }
 
             // The user's entry is gone while the page was open: use the History records
-            // to say if they were served or missed their turn
+            // to say if they were served, missed their turn, or left the queue
             async function showWhatHappened() {
                 const userName = sessionStorage.getItem("userName");
 
@@ -601,6 +470,10 @@
                     } else if (last.outcome === "Missed") {
                         title.innerText = "You missed your turn.";
                         text.innerText = "You were taken out of the " + serviceNames[serviceKey] + " queue. You can join it again.";
+                    } else if (last.outcome === "Left Queue") {
+                        // Saved when the user leaves or when an admin removes them, so the words fit both
+                        title.innerText = "You are no longer in the queue.";
+                        text.innerText = "You can join the " + serviceNames[serviceKey] + " queue again.";
                     }
                 } catch (err) {
                     console.log("Could not load what happened.");
@@ -663,26 +536,30 @@
                         addUpdate("Your position is now #" + found.position + ".");
                     }
 
-                    // Use the backend position only the first time or when it really changed
-                    // (so Running Late, Rejoin and Simulate Next Update stay on the page)
-                    if (myEntry === null || found.position !== myEntry.position) {
-                        position = found.position;
+                    // The position always comes from the backend (the same one every page shows)
+                    position = found.position;
 
-                        // Close to the front: Almost Ready, otherwise Waiting
-                        if (position <= notifyAtPosition) {
-                            statusIndex = 1;
-                        } else {
-                            statusIndex = 0;
-                        }
+                    // #1: Now Serving, close to the front (or about 10 minutes away): Almost Ready, otherwise Waiting
+                    if (position === 1) {
+                        statusIndex = 2;
+                    } else if (isAlmostTurn(position, found.estimatedWaitTime)) {
+                        statusIndex = 1;
+                    } else {
+                        statusIndex = 0;
                     }
 
                     myEntry = found;
 
+                    // Checked in earlier (on this or another device): show it
+                    if (found.checkedIn === true && !checkedIn) {
+                        showCheckedIn();
+                    }
+
                     // Just joined (join_queue.html sends ?joined=1): say so at the top
                     if (params.get("joined") === "1") {
                         let joinedText = "You are #" + position + " in the " + serviceNames[serviceKey] + " queue.";
-                        // Close to the front they already see "Almost your turn!", so only promise a heads-up when further back
-                        if (position > notifyAtPosition) {
+                        // Close to their turn they already see "Almost your turn!", so only promise a heads-up when further away
+                        if (!isAlmostTurn(position, found.estimatedWaitTime)) {
                             joinedText = joinedText + " We will let you know when it is almost your turn.";
                         }
                         document.getElementById("joined-message").innerText = joinedText;
@@ -741,7 +618,7 @@
                 }
             });
 
-            renderStatus();
+            // The first picture comes from the backend (the page shows "-" until then)
             loadMyQueue();
 
             // Check the position again every 15 seconds (like a delivery tracker)

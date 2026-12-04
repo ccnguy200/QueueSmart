@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>Admin Dashboard</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -64,7 +66,7 @@
             </div>
         </div>
 
-        <!-- Today's numbers (mock data) -->
+        <!-- Today's numbers (from today's history records) -->
         <div class="summary">
             <div class="card">
                 <p>Served Today</p>
@@ -118,19 +120,39 @@
             let queueEntries = [];
             let history = [];
 
-            // Load services, queue, and history from the backend, then render
+            // Today as YYYY-MM-DD (the same form as the history records' date)
+            function todayText() {
+                const now = new Date();
+                let month = now.getMonth() + 1;
+                let day = now.getDate();
+                if (month < 10) {
+                    month = "0" + month;
+                }
+                if (day < 10) {
+                    day = "0" + day;
+                }
+                return now.getFullYear() + "-" + month + "-" + day;
+            }
+
+            // Load services, queue, and today's history from the backend, then render
             async function loadDashboard() {
-                const servicesRes = await fetch('/api/services');
-                const servicesData = await servicesRes.json();
-                services = servicesData.services;
+                try {
+                    const servicesRes = await fetch('/api/services');
+                    const servicesData = await servicesRes.json();
+                    services = servicesData.services;
 
-                const queueRes = await fetch('/api/queue/status');
-                const queueData = await queueRes.json();
-                queueEntries = queueData.queue;
+                    const queueRes = await fetch('/api/queue/status');
+                    const queueData = await queueRes.json();
+                    queueEntries = queueData.queue;
 
-                const historyRes = await fetch('/api/history');
-                const historyData = await historyRes.json();
-                history = historyData.history;
+                    // only today's records, so "Served Today" and the other numbers are really today
+                    const historyRes = await fetch('/api/history?date=' + todayText());
+                    const historyData = await historyRes.json();
+                    history = historyData.history;
+                } catch (err) {
+                    console.log("Could not load the dashboard.");
+                    return;
+                }
 
                 renderServices();
                 updateSummary();
@@ -259,11 +281,14 @@
 
                 for (let i = 0; i < services.length; i++) {
                     const service = services[i];
-                    const queueLength = waitingFor(service.name);
 
+                    // The last person's wait is the longest wait the backend saved for that queue (same as Queue Management)
                     let lastWait = 0;
-                    if (queueLength > 1) {
-                        lastWait = (queueLength - 1) * service.duration;
+                    for (let j = 0; j < queueEntries.length; j++) {
+                        const entry = queueEntries[j];
+                        if (entry.service === service.name && entry.status === "waiting" && entry.estimatedWaitTime > lastWait) {
+                            lastWait = entry.estimatedWaitTime;
+                        }
                     }
 
                     if (service.open === true && lastWait > waitLimit) {
@@ -282,6 +307,9 @@
             }
 
             loadDashboard();
+
+            // Load again every 15 seconds, so the numbers stay up to date while the page is open
+            setInterval(loadDashboard, 15000);
         </script>
     </body>
 </html>

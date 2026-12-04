@@ -22,12 +22,12 @@ Command: `npm test`
 
 | Metric | Coverage |
 |---|---|
-| Test suites | 8 passed |
-| Tests | 106 passed |
-| Statements | 88.12% |
-| Branches | 77.12% |
-| Functions | 87.80% |
-| Lines | 87.98% |
+| Test suites | 10 passed |
+| Tests | 147 passed |
+| Statements | 89.04% |
+| Branches | 81.40% |
+| Functions | 91.17% |
+| Lines | 88.91% |
 
 Requirement ≥ 70–80% — met on all metrics. (Screenshot of the `npm test` table attached.)
 
@@ -38,7 +38,7 @@ Requirement ≥ 70–80% — met on all metrics. (Screenshot of the `npm test` t
 ### Setup (before the demo)
 ```
 npm run reset-db
-npm run seed-demo      # seeds services, an admin, users, 5 history records, 3 waiting people
+npm run seed-demo      # seeds services, an admin, users, 5 history records, 4 waiting people
 npm start
 ```
 - **Admin login:** `admin@school.edu` / `password12`
@@ -55,13 +55,16 @@ npm start
    the **Smart Estimate: ~20 min per person (based on 2 past served visits)** and the **Estimated
    Wait Time (~40 min)**. Complete the location check and card fields, join, and show Queue Status.
 
-3. **Chen — History + Notifications.**
-   Open the notification bell and History (`html_files/user_page/history.html`); show the
-   Served / Missed / Left-Queue records.
+3. **Chen — History + Notifications + smart notification timing.**
+   Log in as a seeded user (`alice@school.edu` / `password12`), open the notification bell and History
+   (`html_files/user_page/history.html`) to show her Served record. The user from step 2 leaves their
+   queue to log a Left-Queue record live. Then, as alice, join Tutoring Services as #3: the bell says
+   "almost your turn, about 8 minutes left" right away (the alert is timed by the smart wait time, not
+   only by place in line).
 
 4. **Iluku — Admin Service + Queue Management.**
    **Log in as admin** (`admin@school.edu` / `password12`). Open Service Management
-   (`html_files/admin_page/service_management.html`) to create/edit a service, then Queue Management
+   (`html_files/admin_page/service_management.html`) to create a service and edit it (the 3 built-in names are locked), then Queue Management
    (`queue_management.html`) to serve / no-show / reorder and show wait times recalculating.
 
 5. **Caroline — Admin Reporting + Export.**
@@ -78,10 +81,10 @@ Validated by GitHub commit history:
 |---|---|
 | Caroline Jensen (csjensen16) | UserCredentials, UserProfile, authentication, database configuration; reporting walkthrough |
 | Iluku Olamide (olamide100x) | Service + Queue tables, admin queue/services/history, reporting module + admin authorization, smart-feature surfacing, sample report |
-| Chen Jinjian (chenjinjian7) | NotificationHistory table, notifications, history |
+| Chen Jinjian (chenjinjian7) | NotificationHistory table, notification module + bell (joined / almost your turn / served / missed / left queue), per-user participation history, smart notification timing, login check on every page, QA and bug fixes across the app, tests |
 | Christina Nguyen (ccnguy200) | Database configuration, QueueEntry, user queue, calendar |
 
-Commit counts on `main`: **Jinjian 58 · Iluku 75 · Christina 43 · Caroline 39**.
+All four members have commits on `main`; the counts are on GitHub under Insights → Contributors.
 
 ---
 
@@ -119,3 +122,25 @@ total estimated wait for the next joiner.
 
 **How it integrates:** it reads existing data (served history), is exposed at
 `GET /api/queue/smart-estimate?service=Name`, and the join page consumes it directly.
+
+**Second smart feature — smart notification timing (Jinjian):**
+
+**What it is:** the "almost your turn" notification is timed by the predicted time left instead of a
+fixed place in line. A user is notified when their smart wait time (people ahead × the history-based
+minutes per person above) is **10 minutes or less**, or when they reach #2 — then once more at #1.
+
+**What makes it "smart":** the alert point follows each service's real pace. In a fast queue
+(Tutoring, ~4 min per person) the alert comes at #3, in a slow one (Academic Advising, ~20 min) it
+stays at #2, and it moves on its own as the served history changes. Each person gets one "coming up"
+alert and one "it's your turn" alert at #1; moving closer does not repeat it, but someone who drops out of the
+window (for example with Running Late) is told again when they come back.
+
+**How it improves the experience:** everyone gets about the same ~10-minute heads-up, which is enough
+to walk back from anywhere inside the 0.5-mile location check, so fewer people miss their turn.
+
+**How it integrates:** it reuses the smart estimate already stored on every queue entry and the
+existing NotificationHistory table and bell, and runs at the same points as before (after every join,
+leave, serve, no-show and reorder). The same rule (#2 or closer, or 10 minutes or less) is used by
+`isAlmostTurn` in `routes/notifications.js` and repeated in the bell banner, the Queue Status
+"Almost Ready" step and the admin Queue Management label.
+

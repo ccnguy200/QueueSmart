@@ -5,13 +5,15 @@
 // intial setup: setup configurations for express and sending reqs and importing queue arr for testing
 const sendRequest = require('supertest');
 const importApp = require('../server');
-const { sequelize, QueueEntry } = require('../tables');
+const { sequelize, QueueEntry, NotificationHistory } = require('../tables');
+const { seedServices } = require('../routes/services');
 
 // test suite: 'Unit Tests for User Queue Module'
 describe('Unit Tests for User Module', () => {
     // clear in-memory database before each test
     beforeEach(async () => {
         await sequelize.sync({ force: true });
+        await seedServices();
     });
 
     // test 1: will test input validation for payment details and other required fields
@@ -40,7 +42,7 @@ describe('Unit Tests for User Module', () => {
             queueTime: "07:00",
             cardName: "Mary Jane",
             cardNumber: "1234567898765432",
-            expDate: "07/29",
+            expDate: "12/99",
             cvv: "123"
         };
 
@@ -74,7 +76,7 @@ describe('Unit Tests for User Module', () => {
             queueTime: "07:10",
             cardName: "Bob Jones",
             cardNumber: "9876543212345678",
-            expDate: "06/28",
+            expDate: "12/99",
             cvv: "321"
         };
 
@@ -140,7 +142,7 @@ describe('Unit Tests for User Module', () => {
     });
 
     // test 6: will test cancel route for calendar fearure
-    // expetec output: appt status should be set to 'canceled'
+    // expected output: appt is taken out of the queue (the same as leaving) with a 'Left Queue' history record
     test('User cancels appointment successfully', async () => {
         // add hypothetical entry into database
         const entry = await QueueEntry.create({
@@ -155,26 +157,27 @@ describe('Unit Tests for User Module', () => {
         // send request to api cancel route
         const response = await sendRequest(importApp).put('/api/queue/cancel').send({ queueId: entry.id });
 
-        // expected output: status code 200 / target appt status = "Canceled"
+        // expected output: status code 200 / target appt removed from the queue + history record saved
         expect(response.statusCode).toBe(200);
         const updated = await QueueEntry.findByPk(entry.id);
-        expect(updated.status).toBe("Canceled");
+        expect(updated).toBe(null);
+        const records = await NotificationHistory.findAll({ where: { type: "history", userName: "Cancel User" } });
+        expect(records.length).toBe(1);
+        expect(records[0].outcome).toBe("Left Queue");
     });
 
     // test 7: Joining must link the entry to the service Queue and the user (foreign keys)
     test('Joining links the entry to the service Queue and user', async () => {
         const { Service, Queue, UserCredentials } = require('../tables');
-        const svc = await Service.create({
-            name: "Academic Advising", description: "x", duration: 30, maxSize: 10,
-            priority: "High", open: true, date: "2026-10-26", time: "09:00"
-        });
-        const queue = await Queue.create({ serviceId: svc.id, status: "open" });
+        // the seeded Academic Advising service and its queue row
+        const svc = await Service.findOne({ where: { name: "Academic Advising" } });
+        const queue = await Queue.findOne({ where: { serviceId: svc.id } });
         const user = await UserCredentials.create({ email: "fk@test.com", password: "hashed", role: "user" });
 
         const res = await sendRequest(importApp).post('/api/queue/join').send({
             userName: "fk@test.com", service: "Academic Advising",
             queueDate: "2026-10-12", queueTime: "07:00",
-            cardName: "Test", cardNumber: "1234567890123456", expDate: "12/29", cvv: "123"
+            cardName: "Test", cardNumber: "1234567890123456", expDate: "12/99", cvv: "123"
         });
         expect(res.statusCode).toBe(201);
 
@@ -224,7 +227,7 @@ describe('Unit Tests for User Module', () => {
             queueTime: "07:15",
             cardName: "Smart Test User",
             cardNumber: "1234567898765432",
-            expDate: "07/29",
+            expDate: "12/99",
             cvv: "123"
         };
 

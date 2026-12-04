@@ -14,7 +14,7 @@ function join(userName, service) {
         queueTime: "10:00",
         cardName: "Mary Jane",
         cardNumber: "1234567890123456",
-        expDate: "12/28",
+        expDate: "12/99",
         cvv: "123"
     });
 }
@@ -26,7 +26,7 @@ describe('Queue Management Module (Admin side)', function () {
         // Authenticate as an admin (real server-issued session cookie on the agent)
         await agent.post('/api/auth/register').send({
             first: "admin@test.com", second: "password12", role: "admin",
-            cardNumber: "1234567890123456", cardExpiry: "12/29", cardCVV: "123"
+            cardNumber: "1234567890123456", cardExpiry: "12/99", cardCVV: "123"
         });
         await agent.post('/api/auth/login').send({ email: "admin@test.com", password: "password12" });
     });

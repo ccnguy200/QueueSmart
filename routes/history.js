@@ -2,7 +2,7 @@
 // Tracks queue-participation history (served / left / missed), persisted in SQLite
 const express = require('express');
 const router = express.Router();
-const { NotificationHistory } = require('../tables');
+const { NotificationHistory, UserCredentials } = require('../tables');
 
 // The outcomes a history record can have
 const OUTCOMES = ["Served", "Left Queue", "Missed"];
@@ -41,7 +41,15 @@ async function recordEntry(userName, service, outcome, wait) {
         waitMinutes = 0;
     }
 
+    // link the record to the user's account if they have one (the same as notifications)
+    let userId = null;
+    const user = await UserCredentials.findOne({ where: { email: userName } });
+    if (user !== null) {
+        userId = user.id;
+    }
+
     const record = await NotificationHistory.create({
+        userId: userId,
         userName: userName,
         type: "history",
         message: userName + " was " + outcome + " from the " + service + " queue.",
@@ -57,9 +65,11 @@ async function recordEntry(userName, service, outcome, wait) {
 // route: list history, newest first
 // GET /api/history?userName=user@email.com  (optional filter)
 // GET /api/history?outcome=Served           (optional filter)
+// GET /api/history?date=2026-11-30          (optional filter: one day, YYYY-MM-DD)
 router.get('/', async function (req, res) {
     const userName = req.query.userName;
     const outcome = req.query.outcome;
+    const date = req.query.date;
 
     const where = { type: "history" };
     if (userName) {
@@ -67,6 +77,9 @@ router.get('/', async function (req, res) {
     }
     if (outcome) {
         where.outcome = outcome;
+    }
+    if (date) {
+        where.date = String(date);
     }
 
     try {
@@ -83,5 +96,6 @@ router.get('/', async function (req, res) {
 module.exports = {
     router: router,
     recordEntry: recordEntry,
+    formatDate: formatDate,
     OUTCOMES: OUTCOMES
 };

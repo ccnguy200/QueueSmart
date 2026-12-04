@@ -3,6 +3,8 @@
     <head>
         <!-- Set title -->
         <title>Join Queue</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -11,9 +13,11 @@
         <script src="../../javascript_files/popup.js"></script>
         <!-- Notification bell in the header (shows new notifications) -->
         <script src="../../javascript_files/bell.js"></script>
+        <!-- location.js has the fee for each service (the dashboard's Payment card uses the same table) -->
+        <script src="../../javascript_files/location.js"></script>
     </head>
     <!-- When the page is shown (also after pressing Back), updateWaitTime and showLocationStatus functions called -->
-    <body onpageshow="updateWaitTime(); showLocationStatus(); loadSmartEstimate()">
+    <body onpageshow="updateWaitTime(); showLocationStatus()">
         <header>
             <div class="brand"><img src="../../images/logo.svg" alt="QueueSmart" width="32" height="32"><h2>QueueSmart</h2></div>
             <!-- Navigation to other files -->
@@ -59,7 +63,7 @@
                 <div class="form-group">
                     <label for="service">Select Service: <span style="color:red;">*</span></label>
                     <!-- When service selected, updateWaitTime and showLocationStatus functions called -->
-                    <select id="service" name="service" required onchange="updateWaitTime(); showLocationStatus(); loadSmartEstimate()">
+                    <select id="service" name="service" required onchange="updateWaitTime(); showLocationStatus()">
                         <option value="" disabled selected>-- Please Select a Service --</option>
                         <option value="Academic Advising">Academic Advising</option>
                         <option value="Financial Aid Office">Financial Aid Office</option>
@@ -73,7 +77,7 @@
                     <a id="location-link" href="user_location.html">Check Location</a>
                 </p>
 
-                <!-- Feature 2: View estimated wait time + price for queue -->
+                <!-- Feature 2: View estimated wait time (smart estimate from past visits) + price for queue -->
                 <div class="info-box">
                     <p style="margin: 0;"><strong>Estimated Wait Time:</strong> <span id="est-wait">Select a service above</span></p>
                     <p style="margin: 5px 0 0 0;"><strong>Fee to Join Queue:</strong> <span id="service-fee">$0.00</span></p>
@@ -161,7 +165,7 @@
             }
 
             // Each person can only be in one queue at a time
-            // (set from the backend by loadCurrentQueue() when a user is logged in)
+            // The queue the user is in (null = none), filled in by loadQueueInfo()
             let currentQueue = null;
 
             // Id of the user's entry in the backend queue ("" = no entry)
@@ -174,7 +178,7 @@
             // Note: mock data until loadQueueInfo() gets the real numbers from the backend
             const queueSize = { "Academic Advising": 4, "Financial Aid Office": 2, "Tutoring Services": 0 };
             const maxQueueSize = { "Academic Advising": 10, "Financial Aid Office": 8, "Tutoring Services": 5 };
-            const queueOpen = { "Academic Advising": true, "Financial Aid Office": true, "Tutoring Services": false };
+            const queueOpen = { "Academic Advising": true, "Financial Aid Office": true, "Tutoring Services": true };
 
             function updateWaitTime() {
                 const serviceSelected = document.getElementById("service").value;
@@ -189,22 +193,28 @@
                     spotsLeft.innerText = "This queue is closed right now";
                 }
                 else {
-                    spotsLeft.innerText = (maxQueueSize[serviceSelected] - queueSize[serviceSelected]) + " of " + maxQueueSize[serviceSelected];
+                    spotsLeft.innerText = spotsText(serviceSelected, queueSize[serviceSelected]);
                 }
 
-                // The wait estimate itself comes from the Smart Wait-Time feature (loadSmartEstimate)
-                if (serviceSelected === "Academic Advising") {
-                    queueFee.innerText = "$20.00";
-                }
-                else if (serviceSelected === "Financial Aid Office") {
-                    queueFee.innerText = "$15.00";
-                }
-                else if (serviceSelected === "Tutoring Services") {
-                    queueFee.innerText = "$10.00";
+                // Fee to join (fees is in location.js)
+                if (fees[serviceSelected] !== undefined) {
+                    queueFee.innerText = "$" + fees[serviceSelected].toFixed(2);
                 }
                 else {
                     queueFee.innerText = "$0.00";
                 }
+
+                // Estimated wait time and the per-person estimate: the Smart Wait-Time feature
+                loadSmartEstimate();
+            }
+
+            // spotsText(): spots left in a queue, e.g. "3 of 5" (never below 0)
+            function spotsText(service, waiting) {
+                let left = maxQueueSize[service] - waiting;
+                if (left < 0) {
+                    left = 0;
+                }
+                return left + " of " + maxQueueSize[service];
             }
 
             // loadSmartEstimate(): asks the Smart Wait-Time feature for a history-based estimate
@@ -228,15 +238,31 @@
                         return;
                     }
 
+                    // The user picked another service in the meantime: skip this answer
+                    if (document.getElementById("service").value !== service) {
+                        return;
+                    }
+
+                    // Spots Left uses the same fresh count
+                    queueSize[service] = data.waiting;
+                    if (queueOpen[service] !== false) {
+                        document.getElementById("spots-left").innerText = spotsText(service, data.waiting);
+                    }
+
                     // The wait for the next person to join (people ahead x per-person estimate)
-                    if (data.estimatedWait > 0) {
+                    // (no wait to show when the queue is closed or full, or the user is already in it)
+                    if (queueOpen[service] === false || service === currentQueue || data.waiting >= maxQueueSize[service]) {
+                        est.innerText = "-";
+                    } else if (data.estimatedWait > 0) {
                         est.innerText = "~" + data.estimatedWait + " minutes";
                     } else {
                         est.innerText = "No wait — you'd be next";
                     }
 
-                    let why = "baseline (no history yet)";
-                    if (data.source === "historical_actuals") {
+                    let why = "baseline, no history yet";
+                    if (data.source === "historical_actuals" && data.sampleSize === 1) {
+                        why = "based on 1 past served visit";
+                    } else if (data.source === "historical_actuals") {
                         why = "based on " + data.sampleSize + " past served visits";
                     } else if (data.source === "historical_trend") {
                         why = "trend from recent activity";
@@ -495,39 +521,8 @@
                 error.style.display = "none";
             }
 
-            // loadCurrentQueue(): asks the backend which queue the logged in user is in
-            async function loadCurrentQueue() {
-                // Nobody is logged in: keep the mock data
-                const userName = sessionStorage.getItem("userName");
-                if (userName === null) {
-                    return;
-                }
-
-                try {
-                    const response = await fetch('/api/queue/status');
-                    const data = await response.json();
-
-                    if (!response.ok || !data.success) {
-                        return;
-                    }
-
-                    // The user is not in a queue (null) unless their entry is found
-                    currentQueue = null;
-                    currentQueueId = "";
-                    for (let i = 0; i < data.queue.length; i++) {
-                        if (data.queue[i].userName === userName) {
-                            currentQueue = data.queue[i].service;
-                            currentQueueId = data.queue[i].id;
-                        }
-                    }
-
-                    showLocationStatus();
-                } catch (err) {
-                    console.log("Could not load the current queue.");
-                }
-            }
-
-            // loadQueueInfo(): asks the backend which queues are open, how many people fit, and how many are waiting
+            // loadQueueInfo(): asks the backend which queues are open, how many people fit, how many are waiting,
+            // and which queue the logged in user is in (one load, so every part of the page agrees, also on the 15-second refresh)
             async function loadQueueInfo() {
                 try {
                     const servicesResponse = await fetch('/api/services');
@@ -551,6 +546,19 @@
                         const entry = queueData.queue[i];
                         if (entry.status === "waiting" && queueSize[entry.service] !== undefined) {
                             queueSize[entry.service] = queueSize[entry.service] + 1;
+                        }
+                    }
+
+                    // The logged in user is not in a queue (null) unless their entry is found
+                    const userName = sessionStorage.getItem("userName");
+                    if (userName !== null) {
+                        currentQueue = null;
+                        currentQueueId = "";
+                        for (let i = 0; i < queueData.queue.length; i++) {
+                            if (queueData.queue[i].userName === userName && queueData.queue[i].status === "waiting") {
+                                currentQueue = queueData.queue[i].service;
+                                currentQueueId = queueData.queue[i].id;
+                            }
                         }
                     }
 
@@ -598,8 +606,10 @@
             document.querySelector(".btn-danger").addEventListener('click', leaveQueue);
 
             // will run when the page is shown (also after the Back button)
-            window.addEventListener('pageshow', loadCurrentQueue);
             window.addEventListener('pageshow', loadQueueInfo);
+
+            // Load it again every 15 seconds so the wait time and spots left stay up to date
+            setInterval(loadQueueInfo, 15000);
         </script>
 
     </body>

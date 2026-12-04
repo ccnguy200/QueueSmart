@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>Location Check</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -115,10 +117,14 @@
         <script>
             // Open or closed for each service
             // Note: mock data until loadOpenQueues() gets the real status from the backend
-            const queueOpen = { "Academic Advising": true, "Financial Aid Office": true, "Tutoring Services": false };
+            const queueOpen = { "Academic Advising": true, "Financial Aid Office": true, "Tutoring Services": true };
 
-            // Note: mock data, the user is already in the Academic Advising queue
-            let currentQueue = "Academic Advising";
+            // Size limit and people waiting for each service (filled from the backend, the same as Join Queue)
+            const maxQueueSize = {};
+            const queueSize = {};
+
+            // The queue the user is in (null = none), filled in by loadCurrentQueue()
+            let currentQueue = null;
 
             // If we came from another page with a service picked, select it
             const params = new URLSearchParams(window.location.search);
@@ -215,6 +221,13 @@
                     message.innerText = "You are already in this queue. Go to Queue Status to check in when you arrive.";
                     joinButton.disabled = true;
                 }
+                // A full queue cannot be joined (the same rule as Join Queue and the server)
+                else if (queueSize[service] >= maxQueueSize[service]) {
+                    badge.innerText = "Full";
+                    badge.className = "badge badge-closed";
+                    message.innerText = "This queue is full right now. Please try again later.";
+                    joinButton.disabled = true;
+                }
                 // Close enough: allow joining the queue
                 else if (miles <= allowedMiles) {
                     badge.innerText = "Within range";
@@ -270,13 +283,25 @@
                         return;
                     }
 
-                    // The user is not in a queue (null) unless their entry is found
+                    // The user is not in a queue (null) unless their entry is found,
+                    // and count the people waiting in each queue (for the Full check)
                     const oldQueue = currentQueue;
                     currentQueue = null;
+                    for (const name in queueSize) {
+                        queueSize[name] = 0;
+                    }
                     for (let i = 0; i < data.queue.length; i++) {
-                        if (data.queue[i].userName === userName) {
-                            currentQueue = data.queue[i].service;
+                        const entry = data.queue[i];
+                        if (entry.status !== "waiting") {
+                            continue;
                         }
+                        if (entry.userName === userName) {
+                            currentQueue = entry.service;
+                        }
+                        if (queueSize[entry.service] === undefined) {
+                            queueSize[entry.service] = 0;
+                        }
+                        queueSize[entry.service] = queueSize[entry.service] + 1;
                     }
 
                     // A different queue means the old result is no longer correct
@@ -300,6 +325,7 @@
 
                     for (let i = 0; i < data.services.length; i++) {
                         queueOpen[data.services[i].name] = data.services[i].open;
+                        maxQueueSize[data.services[i].name] = data.services[i].maxSize;
                     }
                 } catch (err) {
                     console.log("Could not load which queues are open.");
@@ -309,6 +335,12 @@
             // Runs when the page is shown (also after the Back button)
             window.addEventListener('pageshow', loadCurrentQueue);
             window.addEventListener('pageshow', loadOpenQueues);
+
+            // Load again every 15 seconds (the same as the other pages), so Closed / Full / In this queue stay true
+            setInterval(function () {
+                loadCurrentQueue();
+                loadOpenQueues();
+            }, 15000);
         </script>
     </body>
 </html>

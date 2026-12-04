@@ -146,7 +146,7 @@ nav ul {
 
 nav li a {
     display: inline-block;
-    padding: 6px 11px;
+    padding: 6px 9px; /* the 7 admin links fit on one line at laptop widths */
     border-radius: 999px;
     font-size: 0.875rem;
     font-weight: 500;
@@ -501,7 +501,8 @@ a.btn-danger:hover { color: #fff; }
     padding: 24px;
 }
 
-.summary .card p {
+/* The labels (the big numbers have class "number" and their own style below) */
+.summary .card p:not(.number) {
     color: var(--text-muted);
     font-size: 0.875rem;
     font-weight: 500;
@@ -662,8 +663,10 @@ a.btn-danger:hover { color: #fff; }
 /* ------------------------------------------------------------
    Notification bell (bell.js)
    ------------------------------------------------------------ */
+/* The list opens under the top bar (the sticky header), not under the icon,
+   so it stays on screen however the nav links wrap */
 .bell {
-    position: relative;
+    position: static;
 }
 
 .bell [hidden] {
@@ -707,7 +710,7 @@ a.btn-danger:hover { color: #fff; }
 .bell-panel {
     position: absolute;
     top: calc(100% + 8px);
-    right: 0;
+    right: var(--gutter);
     width: 360px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -742,7 +745,9 @@ a.btn-danger:hover { color: #fff; }
     cursor: pointer;
 }
 
+/* One notification per row, full width (the bell is inside the nav, whose lists are rows of links) */
 .bell-list {
+    display: block;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -883,9 +888,8 @@ a:focus-visible {
         margin-right: 16px;
     }
 
-    /* On a phone the bell list is as wide as the screen (bell.js puts it under the header) */
+    /* On a phone the bell list is as wide as the screen, under the top bar */
     .bell-panel {
-        position: fixed;
         left: 16px;
         right: 16px;
         width: auto;
@@ -893,6 +897,11 @@ a:focus-visible {
 
     input, select, textarea {
         max-width: 100%;
+    }
+
+    /* Tighter table cells, so the calendar and the services tables fit in the card */
+    th, td {
+        padding: 10px 6px;
     }
 }
 
