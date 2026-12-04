@@ -13,6 +13,7 @@ Complete, integrated project:
 - **Front end:** `html_files/`, `javascript_files/`, `styles.css`
 - **Backend APIs:** `routes/`, `server.js`
 - **Database:** `tables/` (SQLite via Sequelize)
+- **Database design (ERD):** `docs/ERD.md` — entity-relationship diagram + relationship table
 
 ---
 

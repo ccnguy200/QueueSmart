@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="800" viewBox="0 0 1100 800" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="4" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,8 L11,4 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="1100" height="800" fill="#f8fafc"/>
+  <text x="550" y="40" text-anchor="middle" font-size="24" font-weight="700" fill="#0f172a">QueueSmart — Entity Relationship Diagram</text>
+
+  <!-- relationships (drawn first so lines sit under the boxes) -->
+  <g stroke="#475569" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <!-- UserCredentials 1:1 UserProfile -->
+    <line x1="340" y1="110" x2="752" y2="110"/>
+    <!-- Service 1:N Queue -->
+    <line x1="340" y1="360" x2="422" y2="360"/>
+    <!-- Queue 1:N QueueEntry -->
+    <line x1="530" y1="440" x2="530" y2="552"/>
+    <!-- UserCredentials 1:N QueueEntry (userId) -->
+    <polyline points="60,150 20,150 20,640 372,640"/>
+    <!-- UserCredentials 1:N NotificationHistory (userId) -->
+    <polyline points="340,160 720,160 720,582 752,582"/>
+  </g>
+  <g font-size="13" fill="#334155" font-weight="600">
+    <text x="546" y="102" text-anchor="middle">1 : 1</text>
+    <text x="381" y="352" text-anchor="middle">1 : N (serviceId)</text>
+    <text x="536" y="500" text-anchor="middle">1 : N (queueId)</text>
+    <text x="200" y="632" text-anchor="middle">1 : N (userId)</text>
+    <text x="540" y="152" text-anchor="middle">1 : N (userId)</text>
+  </g>
+
+  <!-- UserCredentials -->
+  <g>
+    <rect x="60" y="70" width="280" height="130" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="60" y="70" width="280" height="26" fill="#1e293b"/>
+    <text x="200" y="88" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">UserCredentials</text>
+    <g font-size="12.5" fill="#334155">
+      <text x="76" y="114">id  [PK]</text>
+      <text x="76" y="132">email  [UNIQUE]</text>
+      <text x="76" y="150">password</text>
+      <text x="76" y="168">role</text>
+    </g>
+  </g>
+
+  <!-- UserProfile -->
+  <g>
+    <rect x="760" y="70" width="280" height="150" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="760" y="70" width="280" height="26" fill="#1e293b"/>
+    <text x="900" y="88" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">UserProfile</text>
+    <g font-size="12.5" fill="#334155">
+      <text x="776" y="114">id  [PK]</text>
+      <text x="776" y="132">userId  [FK, UNIQUE]</text>
+      <text x="776" y="150">fullName</text>
+      <text x="776" y="168">email</text>
+      <text x="776" y="186">contactInfo, preferences</text>
+    </g>
+  </g>
+
+  <!-- Service -->
+  <g>
+    <rect x="60" y="320" width="280" height="150" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="60" y="320" width="280" height="26" fill="#1e293b"/>
+    <text x="200" y="338" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">Service</text>
+    <g font-size="12.5" fill="#334155">
+      <text x="76" y="364">id  [PK]</text>
+      <text x="76" y="382">name</text>
+      <text x="76" y="400">description</text>
+      <text x="76" y="418">duration</text>
+      <text x="76" y="436">priority, maxSize, open</text>
+    </g>
+  </g>
+
+  <!-- Queue -->
+  <g>
+    <rect x="430" y="320" width="280" height="120" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="430" y="320" width="280" height="26" fill="#1e293b"/>
+    <text x="570" y="338" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">Queue</text>
+    <g font-size="12.5" fill="#334155">
+      <text x="446" y="364">id  [PK]</text>
+      <text x="446" y="382">serviceId  [FK]</text>
+      <text x="446" y="400">status</text>
+      <text x="446" y="418">createdDate</text>
+    </g>
+  </g>
+
+  <!-- QueueEntry -->
+  <g>
+    <rect x="380" y="560" width="300" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="380" y="560" width="300" height="26" fill="#1e293b"/>
+    <text x="530" y="578" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">QueueEntry</text>
+    <g font-size="12.5" fill="#334155">
+      <text x="396" y="604">id  [PK]</text>
+      <text x="396" y="622">queueId  [FK]</text>
+      <text x="396" y="640">userId  [FK]</text>
+      <text x="396" y="658">service</text>
+      <text x="396" y="676">position, estimatedWaitTime</text>
+      <text x="396" y="694">status</text>
+    </g>
+  </g>
+
+  <!-- NotificationHistory -->
+  <g>
+    <rect x="760" y="520" width="280" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="760" y="520" width="280" height="26" fill="#1e293b"/>
+    <text x="900" y="538" text-anchor="middle" font-size="15" font-weight="700" fill="#ffffff">NotificationHistory</text>
+    <g font-size="12.5" fill="#334155">
+      <text x="776" y="564">id  [PK]</text>
+      <text x="776" y="582">userId  [FK]</text>
+      <text x="776" y="600">type, message</text>
+      <text x="776" y="618">status</text>
+      <text x="776" y="636">timestamp</text>
+      <text x="776" y="654">service, outcome, date</text>
+    </g>
+  </g>
+
+  <text x="60" y="770" font-size="13" fill="#64748b">PK = primary key · FK = foreign key · UNIQUE = unique constraint</text>
+</svg>
