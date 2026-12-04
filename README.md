@@ -9,7 +9,7 @@
   * Jinjian Chen
   * Christina Nguyen
 
-## How to Run (A3 Back End)
+## How to Run
 
 1. Install [Node.js](https://nodejs.org/)
 2. In the project folder, install the packages (only needed the first time):
@@ -26,6 +26,33 @@ To run the unit tests with the coverage report:
 ```
 npm test
 ```
+
+## Project structure
+
+```
+QueueSmart/
+├── server.js              # Express app: serves the front end and mounts the API
+├── package.json           # scripts: start / test / seed-demo / reset-db
+├── styles.css, index.html # global stylesheet + home page
+├── configuration/         # database connection + admin session store
+├── tables/                # Sequelize models (6 tables) + associations (index.js)
+├── routes/                # one router per module (auth, queue, admin, services, reports, ...)
+├── javascript_files/      # shared front-end scripts (auth, guard, popup, bell, location)
+├── html_files/            # all pages, grouped by audience
+│   ├── home_page/         #   login, register, now-serving
+│   ├── user_page/         #   dashboard, join queue, status, history, calendar, location
+│   └── admin_page/        #   dashboard, services, queue, reports, calendar, now-serving
+├── images/                # logo and images
+├── scripts/               # seed-demo.js (demo data) + resetDb.js
+├── tests/                 # Jest unit tests
+├── docs/                  # ERD, demo runbook, submission write-up
+└── reports/               # example generated report (CSV) + explanation
+```
+
+- **Database design (ERD):** [`docs/ERD.md`](docs/ERD.md) — entity-relationship diagram + relationships.
+- **Demo script:** [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md)
+- **Submission write-up:** [`docs/FINAL_PROJECT_SUBMISSION.md`](docs/FINAL_PROJECT_SUBMISSION.md)
+- **Example report:** [`reports/REPORT_EXAMPLE.md`](reports/REPORT_EXAMPLE.md)
 
 ## API Endpoints
 
