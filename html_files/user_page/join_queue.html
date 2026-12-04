@@ -48,7 +48,6 @@
         </header>
 
         <!-- Join Queue Screen -->
-        <!-- Note: Mock data used -->
         <h1>Join a Queue</h1>
 
         <!-- Features: select service, view estimated wait time, and join or leave a queue -->
@@ -147,7 +146,6 @@
         </div>
 
         <!-- updateWaitTime(): will display estimated wait time for selected service by the user + fee to join -->
-        <!-- Note: mock data used -->
         <script>
             // Location Feature: user_location.html sends ?service=...&location=ok
             const params = new URLSearchParams(window.location.search);
@@ -175,7 +173,6 @@
             let switchConfirmed = false;
 
             // Queue size, size limit, and open/closed for each service
-            // Note: mock data until loadQueueInfo() gets the real numbers from the backend
             const queueSize = { "Academic Advising": 4, "Financial Aid Office": 2, "Tutoring Services": 0 };
             const maxQueueSize = { "Academic Advising": 10, "Financial Aid Office": 8, "Tutoring Services": 5 };
             const queueOpen = { "Academic Advising": true, "Financial Aid Office": true, "Tutoring Services": true };
@@ -571,7 +568,6 @@
 
             // leaveQueue(): asks first, because leaving gives up the user's spot (same as Queue Status)
             function leaveQueue(event) {
-                // No backend entry (mock data): the link just opens the dashboard
                 if (currentQueueId === "") {
                     return;
                 }

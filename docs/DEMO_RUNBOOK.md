@@ -22,6 +22,7 @@ npm start
 ### 1. Caroline — Intro + Authentication + Database Persistence
 - Open **Register** (`/html_files/home_page/register.html`), register a new user, then **Log in** (`/html_files/home_page/login.html`).
 - Land on the **User Dashboard** — proves login works and the account was stored (UserCredentials/UserProfile).
+- **Reload the page (F5)** — you stay logged in and the data is read back from SQLite, showing database-backed persistence.
 - Say: *"Hi, I'm Caroline, and I'll show authentication and database persistence."*
 
 ### 2. Christina — User Queue + Smart Wait-Time

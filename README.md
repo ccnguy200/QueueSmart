@@ -1,7 +1,7 @@
 # QueueSmart
 ## Software Design Project - Team 28
 
-## Technology Used: HTML/CSS/JavaScript
+## Technology Used: HTML/CSS/JavaScript · Node.js + Express · SQLite (Sequelize)
 
 * **Team Members:**
   * Caroline Jensen
@@ -16,11 +16,15 @@
    ```
    npm install
    ```
-3. Start the server:
+3. (Optional) Load demo data — an admin, sample users, history, and a few waiting people:
+   ```
+   npm run seed-demo
+   ```
+4. Start the server:
    ```
    npm start
    ```
-4. Open **http://localhost:3000/** in the browser. The pages and the API both come from this server, so don't open the HTML files by double-clicking them (the API calls won't work that way).
+5. Open **http://localhost:3000/** in the browser. The pages and the API both come from this server, so don't open the HTML files by double-clicking them (the API calls won't work that way). After seeding, the admin login is `admin@school.edu` / `password12`.
 
 To run the unit tests with the coverage report:
 ```

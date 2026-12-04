@@ -43,7 +43,6 @@
         </header>
 
         <!-- User Dashboard Screen -->
-        <!-- Note: Mock Data used -->
         <h1>User Dashboard</h1>
 
         <div class="grid cols-2">
@@ -61,7 +60,6 @@
         </div>
 
         <!-- Location Feature: distance from the user to the queue location -->
-        <!-- Note: mock data used when nobody is logged in (last time the user checked) -->
         <div class="card" id="location-card">
             <h3>Your Location</h3>
             <!-- Building where the queue is -->
@@ -75,7 +73,6 @@
         </div>
 
         <!-- Calendar Feature: User will see an overview of queues they have scheduled to join -->
-        <!-- Notes: mock data used when nobody is logged in -->
         <div class="card" id="upcoming-card">
             <h3>Upcoming Queue Services</h3>
             <!-- Upcoming service -->
@@ -101,7 +98,6 @@
         </div>
 
         <!-- Feature 2: Notifications summary (newest first), bell.js fills it with the same list as the bell -->
-        <!-- "View all notifications" in the bell opens it (the list below is mock data for when nobody is logged in) -->
         <div class="card span-2" id="notifications">
             <h3>Notifications Summary</h3>
             <ul class="updates">
@@ -120,7 +116,6 @@
         </div>
 
         <!-- Feature 3: Active services available -->
-        <!-- Note: mock rows until loadMyCards() gets the real services from the backend -->
         <div class="card span-2">
             <h3>Active services available</h3>
             <table>
@@ -173,7 +168,6 @@
                         data.queue = myEntries;
                     }
 
-                    // the logged in user is not in any queue: say so instead of the mock card
                     if (data.success && userName !== null && data.queue.length === 0) {
                         const emptyCard = document.querySelector('.card');
                         emptyCard.innerHTML = '<h3>Current Queue Status</h3>' +
@@ -370,7 +364,6 @@
                         }
                     }
 
-                    // nobody is logged in: keep the mock location, upcoming and payment cards
                     if (userName !== null) {
                         showMyLocationCard(myEntry);
                         showMyUpcomingCard(myEntry);
