@@ -159,7 +159,6 @@
             const statuses = ["Waiting", "Almost Ready", "Now Serving"];
 
             // Service the user joined (join_queue.html sends ?service=...)
-            // Note: mock data, the user starts in the Academic Advising queue
             const params = new URLSearchParams(window.location.search);
             let serviceKey = params.get("service");
             if (serviceKey !== "Financial Aid Office" && serviceKey !== "Tutoring Services") {
@@ -429,7 +428,6 @@
                 return myEntry.estimatedWaitTime;
             }
 
-            // The logged in user is not in any queue: say so instead of showing the mock data
             function showNotInQueue() {
                 const cards = document.querySelectorAll(".card");
                 for (let i = 0; i < cards.length; i++) {
@@ -483,7 +481,6 @@
             // Get the user's position in this queue from the backend
             // Runs when the page opens, then every 15 seconds so the position stays up to date
             async function loadMyQueue() {
-                // Nobody is logged in: keep the mock data
                 const userName = sessionStorage.getItem("userName");
                 if (userName === null) {
                     return;
@@ -577,7 +574,6 @@
 
             // Leave Queue: ask first, because leaving gives up the user's spot
             function leaveQueue(event) {
-                // No backend entry (mock data): the link just opens the dashboard
                 if (myEntry === null) {
                     return;
                 }

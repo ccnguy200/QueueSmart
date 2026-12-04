@@ -101,7 +101,6 @@
         </div>
 
         <script>
-            // Mock appointments (time is 24 hour, status is Confirmed or Canceled)
             let events = [
                 {date: "2026-09-24", time: "13:00", title: "Academic Advising", status: "Confirmed"},
                 {date: "2026-10-25", time: "13:00", title: "Financial Aid Office", status: "Confirmed"},
@@ -117,7 +116,6 @@
                     // only keep the entries of the user who is logged in
                     const userName = sessionStorage.getItem("userName");
                     if (data.success && userName !== null) {
-                        // a logged in user only sees their own appointments, not the mock ones
                         events = [];
                         const myEntries = [];
                         for (let i = 0; i < data.queue.length; i++) {

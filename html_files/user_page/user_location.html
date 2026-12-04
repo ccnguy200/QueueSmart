@@ -47,7 +47,6 @@
         </header>
 
         <!-- Location Screen -->
-        <!-- Note: Mock data used -->
         <h1>Check Your Location</h1>
         <p>You must be within <strong>0.5 miles</strong> of the service location before you can join its queue.</p>
 
@@ -113,10 +112,8 @@
             <button type="button" class="btn" id="join-btn" onclick="goToJoinQueue()" disabled>Join Queue</button>
         </div>
 
-        <!-- Note: Mock Data used, the open/closed status and the queue the user is in come from the backend -->
         <script>
             // Open or closed for each service
-            // Note: mock data until loadOpenQueues() gets the real status from the backend
             const queueOpen = { "Academic Advising": true, "Financial Aid Office": true, "Tutoring Services": true };
 
             // Size limit and people waiting for each service (filled from the backend, the same as Join Queue)
@@ -269,7 +266,6 @@
 
             // Ask the backend which queue the logged in user is in
             async function loadCurrentQueue() {
-                // Nobody is logged in: keep the mock data
                 const userName = sessionStorage.getItem("userName");
                 if (userName === null) {
                     return;
