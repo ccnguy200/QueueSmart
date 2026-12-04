@@ -11,19 +11,19 @@ Command: `npm test`
 
 | Metric | Coverage |
 |---|---|
-| Test suites | 8 passed |
-| Tests | 106 passed |
-| Statements | 88.12% |
-| Branches | 77.12% |
-| Functions | 87.80% |
-| Lines | 87.98% |
+| Test suites | 10 passed |
+| Tests | 147 passed |
+| Statements | 89.04% |
+| Branches | 81.40% |
+| Functions | 91.17% |
+| Lines | 88.91% |
 
 Requirement ≥ 70–80% — met on all metrics. (Attach a screenshot of the `npm test` table.)
 
 ## 3. Project Demo (3 points)
 See `docs/DEMO_RUNBOOK.md`. It covers, in order: user login + queue interaction,
 admin service/queue management, database-backed persistence, the reporting feature,
-and the smart wait-time feature. All team members present and take a section.
+and the smart features (wait-time estimate, notification timing). All team members present and take a section.
 
 ## 4. Team Contributions (3 points)
 Validated by GitHub commit history:
@@ -32,10 +32,10 @@ Validated by GitHub commit history:
 |---|---|
 | Caroline Jensen (csjensen16) | UserCredentials, UserProfile, authentication, database config; reporting walkthrough |
 | Iluku Olamide (olamide100x) | Service + Queue tables, admin queue/services/history, reporting module + admin auth, smart-feature surfacing, sample report |
-| Chen Jinjian (chenjinjian7) | NotificationHistory table, notifications, history |
+| Chen Jinjian (chenjinjian7) | NotificationHistory table, notification module + bell (joined / almost your turn / served / missed / left queue), per-user participation history, smart notification timing, login check on every page, QA and bug fixes across the app, tests |
 | Christina Nguyen (ccnguy200) | Database configuration, QueueEntry, user queue, calendar |
 
-Commit counts on `main`: Jinjian 58 · Iluku 75 · Christina 43 · Caroline 39.
+All four members have commits on `main`; the counts are on GitHub under Insights → Contributors.
 
 ## 5. Report Generation Example (3 points)
 
@@ -69,3 +69,24 @@ number, so estimates improve as more people are served.
 
 **How it fits the system:** it uses existing data (NotificationHistory served records) and is
 exposed at `GET /api/queue/smart-estimate?service=Name`; the join page consumes it directly.
+
+**Second smart feature — smart notification timing (Jinjian):**
+
+**What it is:** the "almost your turn" notification is timed by the predicted time left instead of a
+fixed place in line. A user is notified when their smart wait time (people ahead × the history-based
+minutes per person above) is **10 minutes or less**, or when they reach #2 — then once more at #1.
+
+**What makes it "smart":** the alert point follows each service's real pace. In a fast queue
+(Tutoring, ~4 min per person) the alert comes at #3, in a slow one (Academic Advising, ~20 min) it
+stays at #2, and it moves on its own as the served history changes. Each person gets one "coming up"
+alert and one "it's your turn" alert at #1; moving closer does not repeat it, but someone who drops out of the
+window (for example with Running Late) is told again when they come back.
+
+**How it improves the experience:** everyone gets about the same ~10-minute heads-up, which is enough
+to walk back from anywhere inside the 0.5-mile location check, so fewer people miss their turn.
+
+**How it integrates:** it reuses the smart estimate already stored on every queue entry and the
+existing NotificationHistory table and bell, and runs at the same points as before (after every join,
+leave, serve, no-show and reorder). The same rule (#2 or closer, or 10 minutes or less) is used by
+`isAlmostTurn` in `routes/notifications.js` and repeated in the bell banner, the Queue Status
+"Almost Ready" step and the admin Queue Management label.

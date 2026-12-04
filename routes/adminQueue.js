@@ -5,8 +5,7 @@ const express = require('express');
 const router = express.Router();
 
 const { Service, QueueEntry } = require('../tables');
-const { serviceDuration } = require('./services');
-const history = require('./history');
+const { takeOutOfQueue, moveEntry } = require('./userQueue');
 const notifications = require('./notifications');
 
 // Higher number = higher priority (used when deciding who to serve next)
@@ -58,21 +57,6 @@ async function nextServiceToServe(requestedService) {
     return bestService;
 }
 
-// Re-number the positions and wait times for everyone waiting in one service
-async function recalculate(service) {
-    const entries = await QueueEntry.findAll({
-        where: { service: service, status: "waiting" },
-        order: [['position', 'ASC'], ['createdAt', 'ASC']]
-    });
-
-    const duration = await serviceDuration(service);
-    for (let i = 0; i < entries.length; i++) {
-        entries[i].position = i + 1;
-        entries[i].estimatedWaitTime = i * duration;
-        await entries[i].save();
-    }
-}
-
 // route: view the current queue
 router.get('/', async function (req, res) {
     try {
@@ -97,21 +81,8 @@ router.post('/serve', async function (req, res) {
             return res.status(404).json({ success: false, message: "No one is waiting in the queue." });
         }
 
-        // await entry.destroy();
-        // await history.recordEntry(entry.userName, entry.service, "Served", entry.estimatedWaitTime);
-        // await recalculate(service);
-
-        // Record actual elapsed wait (minutes) rather than the join-time estimate
-        const servedWaitMinutes = Math.max(0, Math.round((Date.now() - new Date(entry.createdAt).getTime()) / 60000));
-        await entry.destroy();
-        await history.recordEntry(entry.userName, entry.service, "Served", servedWaitMinutes);
-        await recalculate(service);
-
-
-        if (notifications && typeof notifications.checkQueue === 'function') {
-            const activeQueue = await QueueEntry.findAll();
-            notifications.checkQueue(activeQueue);
-        }
+        // Remove them, record "Served" with the real minutes waited, update everyone behind
+        await takeOutOfQueue(entry, "Served");
 
         return res.json({
             success: true,
@@ -124,33 +95,29 @@ router.post('/serve', async function (req, res) {
 });
 
 // route: mark the next user as a no-show (they are removed and counted as "Missed")
+// Optional body.queueId: the person the admin confirmed on the page (so nobody else is marked if the queue changed)
 router.post('/no-show', async function (req, res) {
     try {
-        const service = await nextServiceToServe(req.body.service);
-        if (service === null) {
-            return res.status(404).json({ success: false, message: "No one is waiting in the queue." });
+        let entry = null;
+        if (req.body.queueId) {
+            entry = await QueueEntry.findByPk(req.body.queueId);
+            if (entry === null) {
+                return res.status(404).json({ success: false, message: "This person is no longer in the queue." });
+            }
+        } else {
+            const service = await nextServiceToServe(req.body.service);
+            if (service === null) {
+                return res.status(404).json({ success: false, message: "No one is waiting in the queue." });
+            }
+
+            entry = await frontEntryOf(service);
+            if (entry === null) {
+                return res.status(404).json({ success: false, message: "No one is waiting in the queue." });
+            }
         }
 
-        const entry = await frontEntryOf(service);
-        if (entry === null) {
-            return res.status(404).json({ success: false, message: "No one is waiting in the queue." });
-        }
-
-        // await entry.destroy();
-        // await history.recordEntry(entry.userName, entry.service, "Missed", entry.estimatedWaitTime);
-        // await recalculate(service);
-
-        // Replace with actual elapsed wait
-        const missedWaitMinutes = Math.max(0, Math.round((Date.now() - new Date(entry.createdAt).getTime()) / 60000));
-        await entry.destroy();
-        await history.recordEntry(entry.userName, entry.service, "Missed", missedWaitMinutes);
-        await recalculate(service);
-
-
-        if (notifications && typeof notifications.checkQueue === 'function') {
-            const activeQueue = await QueueEntry.findAll();
-            notifications.checkQueue(activeQueue);
-        }
+        // Remove them, record "Missed" with the real minutes waited, update everyone behind
+        await takeOutOfQueue(entry, "Missed");
 
         return res.json({
             success: true,
@@ -181,31 +148,12 @@ router.post('/reorder', async function (req, res) {
             return res.status(404).json({ success: false, message: "Entry was not found." });
         }
 
-        // All waiting entries for this service, in order
-        const siblings = await QueueEntry.findAll({
-            where: { service: entry.service, status: "waiting" },
-            order: [['position', 'ASC'], ['createdAt', 'ASC']]
-        });
-
-        let index = -1;
-        for (let i = 0; i < siblings.length; i++) {
-            if (siblings[i].id === queueId) {
-                index = i;
-                break;
-            }
-        }
-
-        const target = direction === "up" ? index - 1 : index + 1;
-        if (target < 0 || target >= siblings.length) {
+        // Swap with the person in front or behind (the same swap as a student's "running late"),
+        // then everyone gets their new wait time and "almost your turn" if they are now near the front
+        const moved = await moveEntry(entry, direction);
+        if (!moved) {
             return res.status(400).json({ success: false, message: "Cannot move further in that direction." });
         }
-
-        // Swap positions
-        const tempPos = siblings[index].position;
-        siblings[index].position = siblings[target].position;
-        siblings[target].position = tempPos;
-        await siblings[index].save();
-        await siblings[target].save();
 
         return res.json({ success: true, message: "Queue reordered." });
     } catch (err) {
@@ -223,23 +171,8 @@ router.delete('/:id', async function (req, res) {
             return res.status(404).json({ success: false, message: "Entry was not found." });
         }
 
-        // const service = entry.service;
-        // await entry.destroy();
-        // await history.recordEntry(entry.userName, entry.service, "Left Queue", entry.estimatedWaitTime);
-        // await recalculate(service);
-
-        // Replace with actual elapsed time
-        const service = entry.service;
-        const leftWaitMinutes = Math.max(0, Math.round((Date.now() - new Date(entry.createdAt).getTime()) / 60000));
-        await entry.destroy();
-        await history.recordEntry(entry.userName, entry.service, "Left Queue", leftWaitMinutes);
-        await recalculate(service);
-        
-
-        if (notifications && typeof notifications.checkQueue === 'function') {
-            const activeQueue = await QueueEntry.findAll();
-            notifications.checkQueue(activeQueue);
-        }
+        // Remove them, record "Left Queue" with the real minutes waited, update everyone behind
+        await takeOutOfQueue(entry, "Left Queue");
 
         return res.json({ success: true, message: entry.userName + " was removed from the queue.", user: entry });
     } catch (err) {
@@ -247,44 +180,50 @@ router.delete('/:id', async function (req, res) {
     }
 });
 
-// *** CALENDAR FUNCTIONALITY --- BEGIN *** (in-memory appointments for the calendar)
+// route: call the front person again (they get a new "it's your turn" notification and banner)
+// Body: { queueId }
+router.post('/call-again', async function (req, res) {
+    const queueId = req.body.queueId;
 
-const appointments = [
-    { id: "appt1", date: "2026-10-26", time: "09:00", title: "Academic Advising",   service: "Academic Advising" },
-    { id: "appt2", date: "2026-11-26", time: "12:00", title: "Financial Aid Office", service: "Financial Aid Office" },
-    { id: "appt3", date: "2026-11-05", time: "02:00", title: "Tutoring Services",    service: "Tutoring Services" }
-];
+    if (!queueId) {
+        return res.status(400).json({ success: false, message: "Queue ID is required." });
+    }
 
-router.get('/appointments', function (req, res) {
-    return res.json({ success: true, appointments: appointments });
+    try {
+        const entry = await QueueEntry.findByPk(queueId);
+        if (entry === null) {
+            return res.status(404).json({ success: false, message: "This person is no longer in the queue." });
+        }
+
+        await notifications.addNotification(entry.userName, "almost", "The " + entry.service + " desk is calling you again. Please go there now.", entry.id);
+
+        return res.json({ success: true, message: entry.userName + " has been called again." });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Database error" });
+    }
 });
 
-router.post('/appointments', function (req, res) {
-    const date = String(req.body.date || "").trim();
-    const time = String(req.body.time || "").trim();
-    const title = String(req.body.title || "").trim();
-    const service = String(req.body.service || "").trim();
+// *** CALENDAR FUNCTIONALITY --- BEGIN *** (the admin calendar shows each service's scheduled date and time)
 
-    if (!date || !time || !title) {
-        return res.status(400).json({ success: false, message: "Missing date, time, or title." });
+// Built from the Service table every time, so new, edited and deleted services always show correctly
+// (and nothing is lost when the server restarts)
+router.get('/appointments', async function (req, res) {
+    try {
+        const services = await Service.findAll({ order: [['id', 'ASC']] });
+        const appointments = [];
+        for (let i = 0; i < services.length; i++) {
+            appointments.push({
+                id: "service" + services[i].id,
+                date: services[i].date,
+                time: services[i].time,
+                title: services[i].name,
+                service: services[i].name
+            });
+        }
+        return res.json({ success: true, appointments: appointments });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: "Database error" });
     }
-    if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(date)) {
-        return res.status(400).json({ success: false, message: "Date must be YYYY-MM-DD." });
-    }
-    if (!/^\d{1,2}:\d{2}$/.test(time)) {
-        return res.status(400).json({ success: false, message: "Time must be HH:MM." });
-    }
-
-    const entry = {
-        id: "appt" + Date.now(),
-        date: date,
-        time: time,
-        title: title,
-        service: service
-    };
-
-    appointments.push(entry);
-    return res.json({ success: true, appointment: entry });
 });
 
 // *** CALENDAR FUNCTIONALITY --- END ***
@@ -293,7 +232,5 @@ module.exports = {
     router: router,
     priorityOf: priorityOf,
     nextServiceToServe: nextServiceToServe,
-    recalculate: recalculate,
-    PRIORITY_ORDER: PRIORITY_ORDER,
-    appointments: appointments
+    PRIORITY_ORDER: PRIORITY_ORDER
 };

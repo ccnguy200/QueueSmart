@@ -5,14 +5,20 @@
 // Check for new notifications every 15 seconds
 const BELL_CHECK_EVERY = 15000;
 
-// Show the "almost your turn" banner at this position or closer (same as the Queue Status page)
+// Show the "almost your turn" banner at #2 or closer, or when the smart wait time is 10 minutes or less
+// (the same rule as the notifications in routes/notifications.js and the Queue Status page)
 const BANNER_AT_POSITION = 2;
+const BANNER_WITHIN_MINUTES = 10;
 
 // The user's notifications from the backend, newest first
 let bellNotifications = [];
 
 // The queue from the backend (the banner only shows while the user is really near the front)
 let bellQueue = [];
+
+// The notifications the lists were last built from (as text): the lists are only rebuilt when something changed
+// (rebuilding every 15 seconds would also move the keyboard focus out of the list)
+let bellListText = "";
 
 // Put the bell in the header, just before the Logout link
 function addBell() {
@@ -78,11 +84,6 @@ function toggleBell() {
     } else {
         button.setAttribute("aria-expanded", "true");
     }
-
-    // On a phone the list goes right under the top bar
-    if (window.innerWidth <= 640) {
-        panel.style.top = (document.querySelector("nav").parentElement.getBoundingClientRect().bottom + 8) + "px";
-    }
 }
 
 // Close the list if it is open (click outside, Escape, or View all notifications)
@@ -147,12 +148,16 @@ function showBell() {
         readAll.hidden = false;
     }
 
-    showNotificationList(document.getElementById("bell-list"), "bell-empty");
+    const listText = JSON.stringify(bellNotifications);
+    if (listText !== bellListText) {
+        bellListText = listText;
+        showNotificationList(document.getElementById("bell-list"), "bell-empty");
 
-    // The dashboard's Notifications Summary card ("View all notifications") shows the same list
-    const summary = document.querySelector("#notifications .updates");
-    if (summary !== null) {
-        showNotificationList(summary, "");
+        // The dashboard's Notifications Summary card ("View all notifications") shows the same list
+        const summary = document.querySelector("#notifications .updates");
+        if (summary !== null) {
+            showNotificationList(summary, "");
+        }
     }
 
     showTurnBanner();
@@ -191,16 +196,16 @@ function makeBellItem(notification) {
     time.innerText = notification.time;
     item.appendChild(time);
 
-    // Clicking a notification marks it read and opens the Queue Status page
+    // Clicking a notification marks it read and opens the page it is about
     item.onclick = function () {
-        openNotification(notification.id);
+        openBellItem(notification);
     };
 
     // The keyboard can reach it with Tab and open it with Enter
     item.tabIndex = 0;
     item.onkeydown = function (event) {
         if (event.key === "Enter") {
-            openNotification(notification.id);
+            openBellItem(notification);
         }
     };
 
@@ -216,15 +221,21 @@ function showTurnBanner() {
     }
 
     // The newest unread "almost your turn" whose queue entry is still waiting near the front
+    // (only the newest one of each queue entry counts, so one x closes the banner even if an older one is unread)
     let almost = null;
     let entry = null;
+    const seenEntries = [];
     for (let i = 0; i < bellNotifications.length; i++) {
         const notification = bellNotifications[i];
-        if (almost === null && notification.type === "almost" && notification.status === "sent") {
-            for (let j = 0; j < bellQueue.length; j++) {
-                if (bellQueue[j].id === notification.queueEntryId && bellQueue[j].status === "waiting" && bellQueue[j].position <= BANNER_AT_POSITION) {
-                    almost = notification;
-                    entry = bellQueue[j];
+        if (notification.type === "almost" && seenEntries.indexOf(notification.queueEntryId) === -1) {
+            seenEntries.push(notification.queueEntryId);
+
+            if (almost === null && notification.status === "sent") {
+                for (let j = 0; j < bellQueue.length; j++) {
+                    if (bellQueue[j].id === notification.queueEntryId && bellQueue[j].status === "waiting" && (bellQueue[j].position <= BANNER_AT_POSITION || bellQueue[j].estimatedWaitTime <= BANNER_WITHIN_MINUTES)) {
+                        almost = notification;
+                        entry = bellQueue[j];
+                    }
                 }
             }
         }
@@ -237,6 +248,11 @@ function showTurnBanner() {
 
     // #1 is the person being called (the same as the Now Serving screen)
     let text = "It's almost your turn! You are #" + entry.position + " in the " + entry.service + " queue.";
+    if (entry.estimatedWaitTime === 1) {
+        text = "It's almost your turn! You are #" + entry.position + " in the " + entry.service + " queue, about 1 minute left.";
+    } else if (entry.estimatedWaitTime > 1) {
+        text = "It's almost your turn! You are #" + entry.position + " in the " + entry.service + " queue, about " + entry.estimatedWaitTime + " minutes left.";
+    }
     if (entry.position === 1) {
         text = "It's your turn! Please go to the " + entry.service + " desk now.";
     }
@@ -274,6 +290,17 @@ async function markViewed(id) {
 async function dismissNotification(id) {
     await markViewed(id);
     loadBell();
+}
+
+// Open a notification from a list: served, missed, or left a queue opens the History page,
+// the others open the Queue Status page
+async function openBellItem(notification) {
+    if (notification.type === "history") {
+        await markViewed(notification.id);
+        window.location.href = "history.html";
+    } else {
+        openNotification(notification.id);
+    }
 }
 
 // Mark one notification as read, then go to the Queue Status page

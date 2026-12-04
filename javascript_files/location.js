@@ -1,4 +1,4 @@
-// Location feature: shared by user_location.html, queue_status.html and user_dashboard.html
+// Location feature: shared by user_location.html, join_queue.html, queue_status.html and user_dashboard.html
 // Note: Mock data used (approximate spots on the UH campus)
 
 // Each service and the building where its queue is
@@ -6,6 +6,13 @@ let places = {
     "Academic Advising": {name: "Student Service Center 1", latitude: 29.7213, longitude: -95.3425},
     "Financial Aid Office": {name: "Welcome Center", latitude: 29.7236, longitude: -95.3436},
     "Tutoring Services": {name: "M.D. Anderson Library", latitude: 29.7210, longitude: -95.3416}
+};
+
+// Fee to join each service's queue, in dollars (Join Queue shows it, the dashboard's Payment card uses it)
+let fees = {
+    "Academic Advising": 20,
+    "Financial Aid Office": 15,
+    "Tutoring Services": 10
 };
 
 // The user must be this close (in miles) to join or check in

@@ -2,6 +2,8 @@
 <html>
     <head>
         <title>User Calendar</title> 
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
         <link rel="stylesheet" href="../../styles.css">      
 
         <!-- Pop-up messages that match the site style -->
@@ -130,9 +132,11 @@
                         data.queue.forEach(item => {
                             if (item.queueDate && item.queueTime) {
                                 // Avoid duplicate entries
-                                const exists = events.some(e => e.date === item.queueDate && e.title === item.service);
+                                const exists = events.some(e => e.id === item.id);
                                 if (!exists) {
                                     events.push({
+                                        // the queue entry's id, so Reschedule and Cancel change it on the server
+                                        id: item.id,
                                         date: item.queueDate,
                                         time: item.queueTime,
                                         title: item.service,
@@ -403,9 +407,10 @@
 
                 // send req to backend if appt exists on server
                 const targetAppt = events[editIndex];
-                if (targetAppt && targetAppt.id && !targetAppt.id.startsWith("MOCK-")) {
+                const title = targetAppt.title;
+                if (targetAppt.id) {
                     try {
-                        await fetch('/api/queue/reschedule', {
+                        const response = await fetch('/api/queue/reschedule', {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
@@ -414,44 +419,71 @@
                                 newTime: newTime
                             })
                         });
+                        const data = await response.json();
+                        if (!response.ok || !data.success) {
+                            return showError(data.message || "Could not reschedule the appointment.");
+                        }
                     } catch (err) {
-                        console.log("Could not sync reschedule with the server.");
+                        return showError("Server Error. Could not connect to server.");
                     }
+
+                    // show what the server saved
+                    closeReschedule();
+                    await loadBackendAppts();
+                }
+                else {
+                    // an appointment without an id (the page's starting example): only changes on this page
+                    events[editIndex].date = newDate;
+                    events[editIndex].time = newTime;
+                    closeReschedule();
+                    createCalendar();
+                    getEvents();
                 }
 
-                events[editIndex].date = newDate;
-                events[editIndex].time = newTime;
-                showPopup(events[editIndex].title + " moved to " + newDate + " at " + formatTime(newTime) + ".");
-
-                closeReschedule();
-                createCalendar();
-                getEvents();
+                showPopup(title + " moved to " + newDate + " at " + formatTime(newTime) + ".");
             }
 
             // Cancel an appointment after confirmation
             function cancelEvent(index){
                 // Only cancel after the user clicks Yes
-                showConfirm("Cancel your " + events[index].title + " appointment on " + events[index].date + "?", function (){
+                showConfirm("Cancel your " + events[index].title + " appointment on " + events[index].date + "? You will leave the " + events[index].title + " queue and lose your spot.", function (){
                     cancelConfirmed(index);
                 });
             }
 
-            // Mark the appointment as canceled
+            // Cancel the appointment (on the server it leaves the queue, the same as Leave Queue)
             async function cancelConfirmed(index){
                 // send req to backend if appt exists on the server
-                const targetAppt = events[Index];
-                if (targetAppt && targetAppt.id && !targetAppt.id.startsWith("MOCK-")) {
+                const targetAppt = events[index];
+                if (targetAppt.id) {
                     try {
-                        await fetch('/api/queue/cancel', {
+                        const response = await fetch('/api/queue/cancel', {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ queueId: targetAppt.id })
                         });
+                        const data = await response.json();
+                        if (!response.ok || !data.success) {
+                            showPopup(data.message || "Could not cancel the appointment.");
+                            return;
+                        }
                     } catch (err) {
-                        console.log("Could not sync cancel with the server.");
+                        showPopup("Server Error. Could not connect to server.");
+                        return;
                     }
+
+                    // If this one was being rescheduled, close the form
+                    if (editIndex === index){
+                        closeReschedule();
+                    }
+                    showPopup("Your " + targetAppt.title + " appointment was canceled.");
+
+                    // show what the server has now
+                    await loadBackendAppts();
+                    return;
                 }
 
+                // an appointment without an id (the page's starting example): only changes on this page
                 events[index].status = "Canceled";
 
                 // If this one was being rescheduled, close the form

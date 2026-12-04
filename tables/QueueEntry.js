@@ -33,9 +33,17 @@ const QueueEntry = sequelize.define('QueueEntry', {
         type: DataTypes.STRING, 
         allowNull: false 
     },
-    status: { 
-        type: DataTypes.STRING, 
-        defaultValue: 'waiting' // 'waiting', 'served', or 'canceled'
+    status: {
+        type: DataTypes.STRING,
+        defaultValue: 'waiting' // always 'waiting': served, missed, left and canceled entries are removed (History keeps them)
+    },
+    checkedIn: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false // true after the user checks in at the location (staff see it in Queue Management)
+    },
+    almostAlert: {
+        type: DataTypes.STRING(10),
+        defaultValue: "" // the "almost your turn" alert the user has now: "coming up", "next", or "" (not close to their turn)
     }
 });
 

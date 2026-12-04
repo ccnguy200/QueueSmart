@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>Queue Management</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -50,7 +52,7 @@
             <h3>Select a Service</h3>
             <div class="form-group">
                 <label for="service-select">Service:</label>
-                <!-- When a service is selected, loadQueue() shows its queue -->
+                <!-- When a service is selected, loadQueue() shows its queue (the list is filled from the backend by loadServiceOptions()) -->
                 <select id="service-select" onchange="loadQueue()">
                     <option value="Academic Advising">Academic Advising</option>
                     <option value="Financial Aid Office">Financial Aid Office</option>
@@ -103,7 +105,6 @@
             <!-- Feature 3: Serve the next user -->
             <div class="toolbar">
                 <button class="btn" onclick="serveNext()">Serve Next User</button>
-                <button class="btn-secondary" onclick="resetDemo()">Reset Demo Data</button>
             </div>
         </div>
 
@@ -111,20 +112,68 @@
             // The queue entries for the selected service, loaded from the backend
             let queue = [];
 
+            // Today as YYYY-MM-DD (the same form as the history records' date)
+            function todayText() {
+                const now = new Date();
+                let month = now.getMonth() + 1;
+                let day = now.getDate();
+                if (month < 10) {
+                    month = "0" + month;
+                }
+                if (day < 10) {
+                    day = "0" + day;
+                }
+                return now.getFullYear() + "-" + month + "-" + day;
+            }
+
+            // Fill the service list from the backend, so services the admin adds can be managed too
+            async function loadServiceOptions() {
+                const select = document.getElementById("service-select");
+                const selected = select.value;
+
+                try {
+                    const response = await fetch('/api/services');
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        return;
+                    }
+
+                    select.innerHTML = "";
+                    for (let i = 0; i < data.services.length; i++) {
+                        const option = document.createElement("option");
+                        option.value = data.services[i].name;
+                        option.innerText = data.services[i].name;
+                        select.appendChild(option);
+
+                        // keep the service that was picked
+                        if (data.services[i].name === selected) {
+                            select.value = selected;
+                        }
+                    }
+                } catch (err) {
+                    console.log("Could not load the services.");
+                }
+            }
+
             // Load the queue for the selected service and show it
             async function loadQueue() {
                 const service = document.getElementById("service-select").value;
                 document.getElementById("queue-title").innerText = service + " Queue";
 
-                const response = await fetch('/api/queue/status');
-                const data = await response.json();
+                try {
+                    const response = await fetch('/api/queue/status');
+                    const data = await response.json();
 
-                // Keep only the waiting entries for the selected service, in order
-                queue = [];
-                for (let i = 0; i < data.queue.length; i++) {
-                    if (data.queue[i].service === service && data.queue[i].status === "waiting") {
-                        queue.push(data.queue[i]);
+                    // Keep only the waiting entries for the selected service, in order
+                    queue = [];
+                    for (let i = 0; i < data.queue.length; i++) {
+                        if (data.queue[i].service === service && data.queue[i].status === "waiting") {
+                            queue.push(data.queue[i]);
+                        }
                     }
+                } catch (err) {
+                    console.log("Could not load the queue.");
+                    return;
                 }
 
                 renderQueue();
@@ -153,10 +202,18 @@
                         row.className = "next-up";
                     }
 
-                    // The person at the front is almost ready, everyone else is waiting
+                    // The same words as the other pages: #1 is being called (Now Serving),
+                    // #2 or about 10 minutes away is almost ready (the same rule as the notifications)
                     let status = '<span class="badge badge-waiting">Waiting</span>';
                     if (i === 0) {
+                        status = '<span class="badge badge-served">Now Serving</span>';
+                    } else if (i === 1 || person.estimatedWaitTime <= 10) {
                         status = '<span class="badge badge-ready">Almost Ready</span>';
+                    }
+
+                    // The person checked in at the building on their Queue Status page
+                    if (person.checkedIn === true) {
+                        status = status + ' <span class="badge badge-served">Checked in</span>';
                     }
 
                     // Disable the arrows at the ends of the queue
@@ -206,9 +263,9 @@
                 loadHistoryCounts(service);
             }
 
-            // Count served and no-show records for a service from the history
+            // Count today's served and no-show records for a service from the history
             async function loadHistoryCounts(service) {
-                const response = await fetch('/api/history');
+                const response = await fetch('/api/history?date=' + todayText());
                 const data = await response.json();
 
                 let served = 0;
@@ -264,13 +321,8 @@
                 });
             }
 
-            // Serve the next person
+            // Serve the next person (the backend answers "No one is waiting" when the queue is empty)
             async function serveNext() {
-                if (queue.length === 0) {
-                    showPopup("This queue is empty.");
-                    return;
-                }
-
                 const service = document.getElementById("service-select").value;
 
                 const response = await fetch('/api/admin/queue/serve', {
@@ -284,12 +336,21 @@
                 await loadQueue();
             }
 
-            // Call the person at the front again (no backend change)
-            function callAgain() {
+            // Call the person at the front again (they get a new "it's your turn" notification and banner)
+            async function callAgain() {
                 if (queue.length === 0) {
                     return;
                 }
-                showPopup(queue[0].userName + " has been called again.");
+
+                const response = await fetch('/api/admin/queue/call-again', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ queueId: queue[0].id })
+                });
+                const data = await response.json();
+
+                showPopup(data.message);
+                await loadQueue();
             }
 
             // Mark the person at the front as a no-show
@@ -299,23 +360,33 @@
                 }
 
                 const service = document.getElementById("service-select").value;
+                const person = queue[0];
 
-                showConfirm("Mark " + queue[0].userName + " as a no-show? They will be removed from the queue.", async function () {
-                    await fetch('/api/admin/queue/no-show', {
+                showConfirm("Mark " + person.userName + " as a no-show? They will be removed from the queue.", async function () {
+                    // queueId: exactly the person named in the question, even if the queue changed meanwhile
+                    const response = await fetch('/api/admin/queue/no-show', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ service: service })
+                        body: JSON.stringify({ service: service, queueId: person.id })
                     });
+                    const data = await response.json();
+                    if (!data.success) {
+                        showPopup(data.message);
+                    }
                     await loadQueue();
                 });
             }
 
-            // Reload the page to reset the mock data
-            function resetDemo() {
-                location.reload();
+            // Load the services, then the queue
+            async function startPage() {
+                await loadServiceOptions();
+                await loadQueue();
             }
 
-            loadQueue();
+            startPage();
+
+            // Load the queue again every 5 seconds (the same as the Now Serving screen), so the table is never old
+            setInterval(loadQueue, 5000);
         </script>
     </body>
 </html>

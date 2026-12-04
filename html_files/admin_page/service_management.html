@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>Service Management</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -63,6 +65,7 @@
 
                 <!-- Description: required -->
                 <div class="form-group full">
+                    <label for="service-desc">Description: <span class="required">*</span></label>
                     <textarea id="service-desc" name="service-desc" required></textarea>
                 </div>
 
@@ -181,6 +184,9 @@
             async function saveService(event) {
                 event.preventDefault();
 
+                // Start without old error messages and red borders (they come back only for fields still wrong)
+                clearError();
+
                 const name = document.getElementById("service-name").value.trim();
                 const description = document.getElementById("service-desc").value.trim();
                 const durationText = document.getElementById("service-duration").value;
@@ -210,8 +216,8 @@
                 if (description.includes("<") || description.includes(">")) {
                     return showError("Description cannot contain < or >.", "service-desc");
                 }
-                if (durationText === "" || isNaN(duration) || duration < 1 || duration > 480) {
-                    return showError("Expected Duration must be between 1 and 480 minutes.", "service-duration");
+                if (durationText === "" || isNaN(duration) || duration < 1 || duration > 480 || Math.floor(duration) !== duration) {
+                    return showError("Expected Duration must be a whole number between 1 and 480 minutes.", "service-duration");
                 }
                 if (maxText === "" || isNaN(maxSize) || maxSize < 1 || maxSize > 200 || Math.floor(maxSize) !== maxSize) {
                     return showError("Max Queue Size must be a whole number between 1 and 200.", "service-max");
@@ -262,31 +268,7 @@
                     return showError(data.message);
                 }
 
-                // *** Added for calendar functionality ***
-                // create the appointment for this service (only when creating)
-                if (editingId === null) {
-                    const user = sessionStorage.getItem("userName");
-                    if (user){
-                        const apptRes = await fetch('/api/admin/queue/appointments', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                user: user,
-                                date: date,
-                                time: time,
-                                title: name,
-                                service: name
-                            })
-                        });
-                        
-                        const apptData = await apptRes.json();
-                        console.log("APPOINTMENT RESPONSE:", apptData);
-                        if (!apptData.success) {
-                            return showError("Service saved, but appointment failed: " + apptData.message);
-                        }
-                    }
-                }
-                // *** ***
+                // (the Admin Calendar reads each service's date and time straight from the services, so nothing else to save)
 
                 await loadServices();
                 resetForm();
@@ -333,7 +315,14 @@
 
             // Delete the service on the backend and reload the list
             async function removeService(id) {
-                await fetch('/api/services/' + id, { method: 'DELETE' });
+                const response = await fetch('/api/services/' + id, { method: 'DELETE' });
+                const data = await response.json();
+
+                // Not deleted (for example people are still waiting in it): say why
+                if (!data.success) {
+                    showPopup(data.message);
+                    return;
+                }
 
                 if (editingId === id) {
                     resetForm();

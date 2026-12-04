@@ -3,6 +3,8 @@
     <head>
         <!-- Set title for browser tab -->
         <title>User Dashboard</title>
+        <!-- Login check: a visitor goes to the login page, the wrong kind of account to its own dashboard -->
+        <script src="../../javascript_files/guard.js"></script>
 
         <!-- Link style sheet for uniform design and text -->
         <link rel="stylesheet" href="../../styles.css">
@@ -89,8 +91,8 @@
         </div>
 
         <!-- Payment Feature: User will see their payment history -->
-        <!-- Note: mock data used -->
-        <div class="card">
+        <!-- showMyPaymentCard() fills it from the user's queue and the fees in location.js (the text below is only a placeholder) -->
+        <div class="card" id="payment-card">
             <h3>Payment History</h3>
             <!-- User will see most recent payment with amount paid and status of transaction -->
             <p><strong>Recent Payment:</strong> Academic Advising Fee</p>
@@ -330,6 +332,22 @@
                 }
             }
 
+            // Payment card: the fee paid to join the user's queue (or their last visit); fees is in location.js
+            function showMyPaymentCard(service) {
+                const card = document.getElementById("payment-card");
+                if (service === "" || fees[service] === undefined) {
+                    card.innerHTML = "<h3>Payment History</h3><p>No payments yet.</p>";
+                    return;
+                }
+
+                card.innerHTML = "<h3>Payment History</h3>" +
+                    '<p><strong>Recent Payment:</strong> <span id="payment-service"></span></p>' +
+                    '<p><strong>Amount Paid:</strong> <span id="payment-amount"></span></p>' +
+                    "<p><strong>Transaction Status:</strong> Processed</p>";
+                document.getElementById("payment-service").innerText = service + " Fee";
+                document.getElementById("payment-amount").innerText = "$" + fees[service].toFixed(2);
+            }
+
             async function loadMyCards() {
                 try {
                     const queueResponse = await fetch('/api/queue/status');
@@ -352,10 +370,23 @@
                         }
                     }
 
-                    // nobody is logged in: keep the mock location and upcoming cards
+                    // nobody is logged in: keep the mock location, upcoming and payment cards
                     if (userName !== null) {
                         showMyLocationCard(myEntry);
                         showMyUpcomingCard(myEntry);
+
+                        // paid for the queue they are in, or else for their last visit
+                        let paidService = "";
+                        if (myEntry !== null) {
+                            paidService = myEntry.service;
+                        } else {
+                            const historyResponse = await fetch('/api/history?userName=' + encodeURIComponent(userName));
+                            const historyData = await historyResponse.json();
+                            if (historyData.success && historyData.history.length > 0) {
+                                paidService = historyData.history[0].service;
+                            }
+                        }
+                        showMyPaymentCard(paidService);
                     }
 
                     let myService = "";
@@ -370,6 +401,12 @@
 
             // will run when the page loads
             window.addEventListener('DOMContentLoaded', loadMyCards);
+
+            // Load the cards again every 15 seconds (the same as the bell), so they match the bell and the banner
+            setInterval(function () {
+                fetchLiveStatus();
+                loadMyCards();
+            }, 15000);
         </script>
 
     </body>

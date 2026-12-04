@@ -1,17 +1,24 @@
 // Notification Module
 // Saves a notification in the database when a user joins a queue and when they are close to being served
+// The bell list also shows the user's served / missed / left-queue records from the History module
 const express = require('express');
 const router = express.Router();
 const { NotificationHistory, UserCredentials } = require('../tables');
 
-// Send "almost your turn" at this position or closer (same as the Queue Status page)
+// Smart notification timing: send "almost your turn" when the smart wait time is this many minutes or less
+// (everyone in line passed the location check, so they are at most 0.5 miles away: about a 10-minute walk)
+const NOTIFY_WITHIN_MINUTES = 10;
+
+// ...and always at this position or closer, so slow services still get a heads-up at #2
+// (the same rule as the bell's banner, the Queue Status page and Queue Management)
 const NOTIFY_AT_POSITION = 2;
 
 // Longest user name we accept (same as the NotificationHistory table)
 const MAX_USER_NAME_LENGTH = 100;
 
-// The two kinds of notifications (the table also keeps "history" records for the History page)
-const NOTIFICATION_TYPES = ["joined", "almost"];
+// What the bell shows: the two kinds of notifications, and the user's "history" records
+// (served, missed, or left a queue, also shown on the History page)
+const NOTIFICATION_TYPES = ["joined", "almost", "history"];
 
 // Notifications are saved one after another, in the order they happen
 // "saving" is the newest save, the GET route waits for it so it never misses one
@@ -116,10 +123,66 @@ async function saveJoined(entry) {
     return addNotification(entry.userName, "joined", message, entry.id);
 }
 
+// true when an entry is close enough to its turn for "almost your turn":
+// its smart wait time (the estimatedWaitTime every page shows) is NOTIFY_WITHIN_MINUTES or less, or it is #2 or closer
+function isAlmostTurn(position, estimatedWaitTime) {
+    if (position <= NOTIFY_AT_POSITION) {
+        return true;
+    }
+    return typeof estimatedWaitTime === "number" && estimatedWaitTime <= NOTIFY_WITHIN_MINUTES;
+}
+
+// The "almost your turn" message for a place in line
+function almostMessage(position, service, estimatedWaitTime) {
+    // #1 is the person being called (the same words as the banner and the Queue Status page)
+    if (position === 1) {
+        return "It's your turn! Please go to the " + service + " desk now.";
+    }
+
+    let message = "It's almost your turn! You are #" + position + " in the " + service + " queue";
+    if (estimatedWaitTime === 1) {
+        message = message + ", about 1 minute left";
+    } else if (typeof estimatedWaitTime === "number" && estimatedWaitTime > 1) {
+        message = message + ", about " + estimatedWaitTime + " minutes left";
+    }
+    return message + ".";
+}
+
+// The "almost your turn" alert an entry has now: "coming up", "next", or ""
+// A saved queue entry remembers it (almostAlert); for an entry without it, use its newest alert
+async function alertKindNow(entry) {
+    if (typeof entry.almostAlert === "string") {
+        return entry.almostAlert;
+    }
+
+    const sent = await NotificationHistory.findAll({
+        where: { queueEntryId: entry.id, type: "almost" },
+        order: [['id', 'DESC']]
+    });
+    for (let k = 0; k < sent.length; k++) {
+        // skip "the desk is calling you again" (Call Again)
+        if (sent[k].message.indexOf("It's your turn!") === 0) {
+            return "next";
+        }
+        if (sent[k].message.indexOf("It's almost your turn!") === 0) {
+            return "coming up";
+        }
+    }
+    return "";
+}
+
+// Remember on the queue entry which alert it has now ("" = none)
+async function rememberAlert(entry, kind) {
+    entry.almostAlert = kind;
+    if (typeof entry.save === "function") {
+        await entry.save();
+    }
+}
+
 // Trigger 2: users who are close to being served
 // For every waiting entry, count the waiting people ahead of it in the same service
 // (a smaller position number, or the same number but earlier in the list),
-// and notify it once when it reaches NOTIFY_AT_POSITION or closer
+// and notify it when isAlmostTurn() says so: one "coming up" alert (with the minutes left), then one "it's your turn" at #1
 // Returns how many notifications were made
 async function saveAlmost(queue) {
     if (!Array.isArray(queue)) {
@@ -143,22 +206,29 @@ async function saveAlmost(queue) {
                 }
             }
 
-            if (position <= NOTIFY_AT_POSITION) {
-                // only once per queue entry
-                const alreadySent = await NotificationHistory.count({
-                    where: { queueEntryId: entry.id, type: "almost" }
-                });
+            if (isAlmostTurn(position, entry.estimatedWaitTime)) {
+                const message = almostMessage(position, entry.service, entry.estimatedWaitTime);
 
-                if (alreadySent === 0) {
-                    let message = "It's almost your turn! You are #" + position + " in the " + entry.service + " queue.";
-                    if (position === 1) {
-                        message = "It's almost your turn! You are next in the " + entry.service + " queue.";
-                    }
+                // Two kinds of alert: "coming up" (#2 or later, with the minutes left) and "next" (#1)
+                let kind = "coming up";
+                if (position === 1) {
+                    kind = "next";
+                }
 
+                // send it only when the alert this entry has now is a different kind (or it has none):
+                // moving closer (#4, #3, #2) does not send the same alert again,
+                // but #1 -> #2 -> #1 does, and so does moving out of the alert window and back in (running late, admin reorder)
+                const lastKind = await alertKindNow(entry);
+
+                if (kind !== lastKind) {
                     if (await addNotification(entry.userName, "almost", message, entry.id) !== null) {
                         made++;
+                        await rememberAlert(entry, kind);
                     }
                 }
+            } else if (entry.almostAlert) {
+                // not close to their turn any more: the next time they come close, they are told again
+                await rememberAlert(entry, "");
             }
         }
     }
@@ -187,6 +257,18 @@ function checkQueue(queue) {
     return saving;
 }
 
+// A history record as a message to the user (the saved record is not changed)
+// "Left Queue" is saved both when the user leaves and when an admin removes them, so its message fits both
+function historyMessage(record) {
+    if (record.outcome === "Served") {
+        return "You have been served! Thanks for waiting in the " + record.service + " queue.";
+    }
+    if (record.outcome === "Missed") {
+        return "You missed your turn in the " + record.service + " queue. You can join it again.";
+    }
+    return "You are no longer in the " + record.service + " queue.";
+}
+
 // route: get a user's notifications, newest first
 // GET /api/notifications?userName=user@email.com
 // Reading does not change the status: 'sent' becomes 'viewed' when the user opens them in the bell list
@@ -212,10 +294,15 @@ async function getNotifications(req, res) {
 
         const list = [];
         for (let i = 0; i < rows.length; i++) {
+            let message = rows[i].message;
+            if (rows[i].type === "history") {
+                message = historyMessage(rows[i]);
+            }
+
             list.push({
                 id: rows[i].id,
                 type: rows[i].type,
-                message: rows[i].message,
+                message: message,
                 status: rows[i].status,
                 queueEntryId: rows[i].queueEntryId,
                 timestamp: rows[i].timestamp,
@@ -257,7 +344,7 @@ async function markOneViewed(req, res) {
     }
 
     try {
-        // only the user's own notifications (not history records)
+        // only the user's own notifications
         const notification = await NotificationHistory.findOne({
             where: { id: req.params.id, userName: userName, type: NOTIFICATION_TYPES }
         });
@@ -322,6 +409,8 @@ module.exports = {
     router: router,
     notifyJoined: notifyJoined,
     checkQueue: checkQueue,
+    isAlmostTurn: isAlmostTurn,
+    NOTIFY_WITHIN_MINUTES: NOTIFY_WITHIN_MINUTES,
     addNotification: addNotification,
     checkUserName: checkUserName,
     formatTime: formatTime,
