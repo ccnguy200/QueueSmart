@@ -107,18 +107,17 @@ All four members have commits on `main`; the counts are on GitHub under Insights
 ```
 Totals
 Served,Missed,Left,Average Wait (min),No-Show Rate (%)
-4,1,1,14,20
+3,1,1,11,25
 
 By Service
 Service,Served,Missed,Left,Average Wait (min),Priority,Duration (min)
-Academic Advising,3,1,0,17,High,30
+Academic Advising,2,1,0,15,High,30
 Tutoring Services,1,0,0,4,Low,5
 Financial Aid Office,0,0,1,0,Medium,24
 
 By User
 User,Full Name,Served,Missed,Left,Total Wait (min)
-frank@school.edu,Frank Miller,1,0,0,4
-carol@school.edu,Carol Diaz,1,0,0,22
+carol@school.edu,Carol Diaz,1,0,0,4
 bob@school.edu,Bob Smith,1,0,0,12
 alice@school.edu,Alice Johnson,1,0,0,18
 erin@school.edu,Erin Park,0,0,1,0
